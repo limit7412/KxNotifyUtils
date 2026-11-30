@@ -13,13 +13,13 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'crystal-lang/install-crystal@v1.10.0'
         - 'ilammy/msvc-dev-cmd@v1.13.0'
-        - 'softprops/action-gh-release@v3.0.4'
+        - 'softprops/action-gh-release@v3.0.5'
     '.github/workflows/release.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/upload-artifact@v7.0.2'
         - 'crystal-lang/install-crystal@v1.10.0'
         - 'ilammy/msvc-dev-cmd@v1.13.0'
-        - 'softprops/action-gh-release@v3.0.4'
+        - 'softprops/action-gh-release@v3.0.5'
     '.github/workflows/status-server-backend-ci.yml':
         - 'actions/checkout@v7.0.1'
         - 'crystal-lang/install-crystal@v1.10.0'
@@ -89,8 +89,8 @@ dependencies:
         commit: 'sha1-273044cc19e63ea565285da8edd4e059126a0bdb'
         owner_id: 21992475
         repo_id: 792502994
-    'softprops/action-gh-release@v3.0.4':
-        ref: 'v3.0.4'
-        commit: 'sha1-8a0cd651e5b2365bd640854a3fa5dfc70e4875f3'
+    'softprops/action-gh-release@v3.0.5':
+        ref: 'v3.0.5'
+        commit: 'sha1-88b783939ccdbabad21b9a37510aed7fad5f2e60'
         owner_id: 2242
         repo_id: 204253808
