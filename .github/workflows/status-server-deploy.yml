@@ -286,7 +286,7 @@ jobs:
         uses: pulumi/actions@v7.2.0
 
       - name: assume aws deploy role
-        uses: aws-actions/configure-aws-credentials@v6.3.1
+        uses: aws-actions/configure-aws-credentials@v6.3.2
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ap-northeast-1
