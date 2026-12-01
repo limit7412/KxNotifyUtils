@@ -117,6 +117,18 @@ describe SystemHealth::VrCompositorLogProvider do
     end
   end
 
+  it "作り直されたログが前の読み取り位置より長くても、先頭から読む" do
+    with_harness do |harness|
+      harness.append(OTHER)
+      harness.failures(0.seconds)
+
+      # SteamVR は前のログを別の名前へ移し、同じ名前で新しいログを作る。
+      File.rename(harness.path, harness.path + ".previous")
+      File.write(harness.path, FAILURE + OTHER * 5 + FAILURE)
+      harness.failures(1.second).should eq 2.0
+    end
+  end
+
   it "ログが無い間は計測値を書かず、後からできたログは先頭から読む" do
     with_harness do |harness|
       harness.sample(0.seconds).should be_empty

@@ -71,6 +71,8 @@ module SystemHealth
       @located_at = nil.as(Time::Span?)
       # 次に読み始める位置。まだログを見ていない間は nil である。
       @offset = nil.as(Int64?)
+      # 前回の確認で見たログ。作り直されたかどうかを、ファイルの同一性で見分けるために持つ。
+      @seen = nil.as(File::Info?)
       # 開始してから 1 回でも確認したか。最初の確認でだけ、既にある内容を読み飛ばす。
       @primed = false
       # 改行がまだ来ていない行の断片。
@@ -88,6 +90,7 @@ module SystemHealth
       @path = nil
       @located_at = nil
       @offset = nil
+      @seen = nil
       @primed = false
       @carry = ""
       @hits.clear
@@ -96,13 +99,16 @@ module SystemHealth
     def sample(samples : Hash(String, Float64)) : Nil
       now = @clock.call
       path = locate(now)
-      size = path.try { |target| File.info?(target).try(&.size) }
+      info = path.try { |target| File.info?(target) }
+      size = info.try(&.size)
+      previous = @seen
+      @seen = info
       first = !@primed
       @primed = true
 
       # ログが無い間は計測値を書かない。SteamVR を入れていない PC では、規則は「値が取れていない」になる。
       # 後からできたログは、全体が開始より後の追記である。先頭から読む。
-      if path.nil? || size.nil?
+      if path.nil? || info.nil? || size.nil?
         @offset = 0_i64
         @carry = ""
         return
@@ -111,8 +117,11 @@ module SystemHealth
       offset = @offset
       if first || offset.nil?
         offset = first ? size : 0_i64
-      elsif size < offset
-        # SteamVR は起動のたびにログを作り直す。短くなっていたら、新しいログとして先頭から読む。
+      elsif size < offset || (previous && !info.same_file?(previous))
+        # SteamVR は起動のたびにログを作り直す。別のファイルに替わったか、短くなっていたら、
+        # 新しいログとして先頭から読む。
+        # 大きさだけで見分けると、次の確認までに前の読み取り位置を超えて書かれたログで、
+        # 先頭からその位置までの失敗を数え落とす。
         offset = 0_i64
         @carry = ""
       end
