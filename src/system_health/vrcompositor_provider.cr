@@ -9,6 +9,10 @@ module SystemHealth
   # コンポジタは GPU の処理が時間内に終わらないと、ログに「Failed to wait for GPU work」を残す。
   # 異常終了した日のログでは、この行が終了前の 2 時間に 8 回出ていた。
   #
+  # 数えるのは行ではなく、失敗のかたまりである。前の失敗の行から 60 秒以内に続いた行は、同じかたまりに入れる。
+  # 失敗は数秒のうちに数行から数十行まとまって出る。実機のログでは 96 行が 21 のかたまりだった。
+  # 行で数えると、1 度の引っかかりでしきい値を超える。SteamVR を閉じたときに出る数十行でも超える。
+  #
   # 読むのはログの追記分だけである。開始した時点までに書かれていた内容は数えない。
   # 数えると、起動のたびに前の失敗で通知が出直す。
   #
@@ -24,6 +28,9 @@ module SystemHealth
 
     # 数える行に含まれる文字列。
     PATTERN = "Failed to wait for GPU work"
+
+    # 前の失敗の行からこの時間が空いたら、別のかたまりとして数える。
+    BURST_GAP = 60.seconds
 
     # 回数を数える時間の幅。辞書の settings.health.current.steamvr.gpu_wait_failures にも同じ値を書いてある。
     WINDOW = 60.minutes
@@ -77,8 +84,10 @@ module SystemHealth
       @primed = false
       # 改行がまだ来ていない行の断片。
       @carry = ""
-      # 失敗の行を読んだ時刻。古い順に並ぶ。
+      # 失敗のかたまりが始まった時刻。古い順に並ぶ。
       @hits = Deque(Time::Span).new
+      # 直近に失敗の行を読んだ時刻。次の行が同じかたまりに入るかを決める。
+      @last_failure = nil.as(Time::Span?)
     end
 
     def provider_id : String
@@ -94,6 +103,7 @@ module SystemHealth
       @primed = false
       @carry = ""
       @hits.clear
+      @last_failure = nil
     end
 
     def sample(samples : Hash(String, Float64)) : Nil
@@ -133,7 +143,7 @@ module SystemHealth
         end
         chunk = read(path, offset, (size - offset).to_i32)
         offset += chunk.size
-        count(chunk).times { @hits.push(now) }
+        record_failure(now) if count(chunk) > 0
       end
       @offset = offset
 
@@ -142,6 +152,15 @@ module SystemHealth
       end
       samples[Metric::STEAMVR_GPU_WAIT_FAILURES] = @hits.size.to_f64
       samples[Metric::STEAMVR_GPU_WAIT_WINDOW] = WINDOW.total_minutes
+    end
+
+    # 失敗の行を読んだことを記録する。前の行から間が空いていれば、新しいかたまりとして数える。
+    #
+    # 1 回の確認で読んだ行は、何行あっても同じ時刻に読んだものとして扱う。
+    private def record_failure(now : Time::Span) : Nil
+      last = @last_failure
+      @hits.push(now) if last.nil? || now - last >= BURST_GAP
+      @last_failure = now
     end
 
     private def locate(now : Time::Span) : String?

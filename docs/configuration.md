@@ -41,8 +41,8 @@
           "clear_threshold": 85, "cooldown_s": 600, "notify_clear": false
         },
         "memory.hard_faults": {
-          "enabled": true, "threshold": 200, "secondary_threshold": 90, "for_s": 30,
-          "clear_threshold": 100, "cooldown_s": 600, "notify_clear": false
+          "enabled": true, "threshold": 2000, "secondary_threshold": 90, "for_s": 60,
+          "clear_threshold": 1000, "cooldown_s": 600, "notify_clear": false
         },
         "gpu.thermal_margin": {
           "enabled": true, "threshold": 4, "for_s": 60,
@@ -60,8 +60,8 @@
           "clear_threshold": 1, "cooldown_s": 600, "notify_clear": false
         },
         "steamvr.gpu_wait_failures": {
-          "enabled": true, "threshold": 3, "for_s": 0,
-          "clear_threshold": 1, "cooldown_s": 600, "notify_clear": false
+          "enabled": true, "threshold": 4, "for_s": 0,
+          "clear_threshold": 2, "cooldown_s": 600, "notify_clear": false
         }
       }
     }
@@ -261,12 +261,12 @@ VR 中に PC が不調になる前に、アプリを閉じる、負荷を下げ�
 |---|---|---|---|---|---|---|
 | `memory.physical_usage` | `memory` | 物理メモリの使用率が 95% 以上 | 120 秒 | 90% 以下 | 600 秒 | warning |
 | `memory.commit_usage` | `memory` | コミット済みメモリが上限の 90% 以上 | 60 秒 | 85% 以下 | 600 秒 | warning |
-| `memory.hard_faults` | `page_fault`、`memory` | ディスクからのページの読み込みが毎秒 200 回以上、かつ物理メモリの使用率が 90% 以上 | 30 秒 | 読み込みが毎秒 100 回以下、または使用率が 85% 以下 | 600 秒 | warning |
+| `memory.hard_faults` | `page_fault`、`memory` | ディスクからのページの読み込みが毎秒 2000 回以上、かつ物理メモリの使用率が 90% 以上 | 60 秒 | 読み込みが毎秒 1000 回以下、または使用率が 85% 以下 | 600 秒 | warning |
 | `gpu.thermal_margin` | `nvml` | GPU の動作上限までの余裕が 4℃ 以下 | 60 秒 | 余裕が 8℃ 以上 | 600 秒 | warning |
 | `gpu.cooling_saturated` | `nvml` | 余裕が 6℃ 以下、かつファンが 95% 以上 | 60 秒 | 余裕が 10℃ 以上、またはファンが 85% 以下 | 600 秒 | warning |
 | `gpu.thermal_throttle` | `nvml` | GPU の温度制限が作動 | 即時 | 作動が止まる | 600 秒 | error |
 | `gpu.unresponsive` | `nvml` | GPU の計測値の取得が 5 秒以上遅れる | 即時 | 遅れが 1 秒以下 | 600 秒 | error |
-| `steamvr.gpu_wait_failures` | `vrcompositor` | SteamVR の GPU の処理待ちの失敗が直近 60 分で 3 回以上 | 即時 | 1 回以下 | 600 秒 | warning |
+| `steamvr.gpu_wait_failures` | `vrcompositor` | SteamVR の GPU の処理待ちの失敗が直近 60 分で 4 回以上 | 即時 | 2 回以下 | 600 秒 | warning |
 
 数値は 1 台の PC の調査記録から決めた初期値である。
 `memory.physical_usage` は、VR を長時間続けた PC で 32 GB の物理メモリが満杯になっていた記録に基づく。
@@ -280,7 +280,9 @@ VR 中に PC が不調になる前に、アプリを閉じる、負荷を下げ�
 - **memory.commit_usage**：コミット済みメモリが、コミットの上限に対して占める割合で判定する。コミットの上限は物理メモリとページファイルの合計であり、達するとアプリのメモリ確保が失敗する。物理メモリの使用率とは別に見るのは、確保しただけで使っていないメモリは物理メモリを消費せず、使用率に表れないためである。上限はページファイルの設定で PC ごとに異なるため、絶対量ではなく割合をしきい値にしている。
 - **memory.hard_faults**：ディスクからページを読み込んだ回数（ハードページフォールト）の毎秒の値で判定する。`threshold` は毎秒の回数、`secondary_threshold` は物理メモリの使用率（%）である。読み込みはアプリの起動やファイルの読み込みでも増えるため、物理メモリの使用率が高いことを条件に重ね、メモリが足りずにページングしている状態だけを知らせる。回数は直近 10 秒の平均である。
 
-`memory.hard_faults` の回数のしきい値は、記録から決めた値ではない。
+`memory.hard_faults` の回数のしきい値は、メモリが足りないときの値を測って決めたものではない。
+ページの読み込みは、キャッシュに無いファイルを読むだけで毎秒 700 回に達する。
+物理メモリの使用率が常に 90% を超える PC では 2 つ目の条件が常に成り立つため、ワールドの読み込みで発報しない程度まで上げた値が毎秒 2000 回である。
 ページングが続くと動作が重くなる回数は記憶装置の速さで変わるため、設定ウィンドウの「現在の状態」で平常時の値を見て調整する。
 回数はパフォーマンスモニターの「Memory\Page Reads/sec」と同じカウンタから求めている。
 
@@ -325,7 +327,14 @@ GPU が止まったままなら通知は HMD に出ない。この規則で対�
 SteamVR が異常終了した日には、この行が終了前の 2 時間に 8 回出ていた。
 
 計測値は、この行が直近 60 分に追記された回数である。
+ただし、前の行から 60 秒以内に続いた行は、まとめて 1 回と数える。
+失敗は数秒のうちに数行から数十行まとまって出るためで、行で数えると 1 度の引っかかりでしきい値を超える。
+SteamVR を閉じたときに出る数十行も 1 回になる。
 60 分の幅は固定で、設定では変えられない。変えられるのは回数のしきい値である。
+
+この行は、異常終了しなかった日にも出る。
+1 日半のログを数えたところ、異常終了の前の 66 分に 5 回あった一方で、異常終了しなかった時間帯にも 60 分で最大 6 回あった。
+回数だけで異常終了の前と見分けることはできないため、この通知は、GPU の処理の遅れが繰り返し起きていることの知らせとして読む。
 失敗が止まれば、60 分より前のものから数えを外れ、`clear_threshold` まで減ったところで解除になる。
 
 数えるのは、ソースを開始した後に追記された行だけである。

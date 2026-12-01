@@ -280,7 +280,7 @@
   "settings.health.description.gpu.cooling_saturated": "Alerts when the margin stays small even though the fan has ramped up.",
   "settings.health.description.gpu.thermal_throttle": "Alerts when the GPU starts reducing performance to lower its temperature.",
   "settings.health.description.gpu.unresponsive": "Alerts when GPU readings arrive late, which suggests the GPU or its driver has stopped responding.",
-  "settings.health.description.steamvr.gpu_wait_failures": "Alerts when the SteamVR log (vrcompositor.txt) shows GPU wait failures at or above the threshold within the last 60 min.",
+  "settings.health.description.steamvr.gpu_wait_failures": "Alerts when the SteamVR log (vrcompositor.txt) shows GPU wait failures at or above the threshold within the last 60 min. Failures within 60 s of each other count as one.",
   "settings.health.enabled": "Alert on this condition",
   "settings.health.threshold.memory.physical_usage": "Usage threshold (%)",
   "settings.health.threshold.memory.commit_usage": "Commit threshold (%)",

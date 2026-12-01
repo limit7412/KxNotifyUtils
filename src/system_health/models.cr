@@ -56,6 +56,7 @@ module SystemHealth
     # GPU かドライバが応答を止めると、取得が戻らなくなり伸び続ける。
     GPU_RESPONSE_DELAY = "gpu.response_delay_s"
     # SteamVR のコンポジタが GPU の処理待ちに失敗した回数。直近の一定時間ぶんを数える。
+    # 続けて出た失敗の行は、まとめて 1 回と数える。
     STEAMVR_GPU_WAIT_FAILURES = "steamvr.gpu_wait_failures"
     # 上の回数を数えている時間の幅（分）。通知の文面に載せるための値である。
     STEAMVR_GPU_WAIT_WINDOW = "steamvr.gpu_wait_window_min"
@@ -140,7 +141,9 @@ module SystemHealth
   # コミットは絶対量ではなく上限に対する割合で見る。上限はページファイルの大きさで PC ごとに異なる。
   # ハードページフォールトは、物理メモリに空きがあっても起動直後やファイルの読み込みで増える。
   # 物理メモリの使用率を 2 つ目の条件に重ね、メモリが足りずにページングしている状態だけを拾う。
-  # 回数のしきい値は記録から決めたものではない仮の値であり、実機で確かめて見直す。
+  # 回数のしきい値は、実機で測った値から決めた。キャッシュに無いファイルを読むだけで毎秒 700 回に達し、
+  # 物理メモリの使用率が常に 90% を超える PC では、毎秒 200 回で 30 秒の条件がワールドの読み込みで成り立った。
+  # 毎秒 2000 回は、読み込みでは成り立たない程度に上げた値であり、不足のときの値を測って決めたものではない。
   #
   # GPU の温度は絶対値ではなく、ドライバが返す動作上限までの余裕で見る。
   # 上限は機種で異なり、絶対値を既定にすると他の機種で誤る。
@@ -178,10 +181,10 @@ module SystemHealth
       metric: Metric::MEMORY_HARD_FAULTS,
       direction: Direction::AtOrAbove,
       severity: Severity::Warning,
-      threshold: 200.0,
+      threshold: 2000.0,
       threshold_range: 1.0..100000.0,
-      for_s: 30,
-      clear_margin: 100.0,
+      for_s: 60,
+      clear_margin: 1000.0,
       cooldown_s: 600,
       secondary: SecondaryCondition.new(
         metric: Metric::MEMORY_PHYSICAL_USAGE,
@@ -249,7 +252,9 @@ module SystemHealth
       cooldown_s: 600,
     ),
     # 回数は直近 60 分ぶんであり、失敗が止まれば時間とともに減って解除になる。
-    # 2 時間で 8 回の記録は 60 分あたり 4 回にあたり、しきい値はそれより低く置いてある。
+    # 失敗は異常終了しなかった日にも出る。1 日半のログでは、異常終了の前の 66 分に 5 回、
+    # 異常終了しなかった時間帯に 60 分で最大 6 回あった。回数だけで異常終了の前と見分けることはできず、
+    # しきい値は、失敗が繰り返し起きていることを知らせる値として置いてある。
     # 範囲の下限を 0 にしてあるのは、解除のしきい値に 0 を書けるようにするためである。
     # 下限が 1 だと、1 回で発報する設定では解除のしきい値も 1 になり、
     # 発報した回数のままで解除の条件が成り立って、発報と解除を繰り返す。
@@ -258,7 +263,7 @@ module SystemHealth
       metric: Metric::STEAMVR_GPU_WAIT_FAILURES,
       direction: Direction::AtOrAbove,
       severity: Severity::Warning,
-      threshold: 3.0,
+      threshold: 4.0,
       threshold_range: 0.0..1000.0,
       for_s: 0,
       clear_margin: 2.0,

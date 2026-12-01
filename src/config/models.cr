@@ -431,8 +431,8 @@ module Config
                 "clear_threshold": 85, "cooldown_s": 600, "notify_clear": false
               },
               "memory.hard_faults": {
-                "enabled": true, "threshold": 200, "secondary_threshold": 90, "for_s": 30,
-                "clear_threshold": 100, "cooldown_s": 600, "notify_clear": false
+                "enabled": true, "threshold": 2000, "secondary_threshold": 90, "for_s": 60,
+                "clear_threshold": 1000, "cooldown_s": 600, "notify_clear": false
               },
               "gpu.thermal_margin": {
                 "enabled": true, "threshold": 4, "for_s": 60,
@@ -450,8 +450,8 @@ module Config
                 "clear_threshold": 1, "cooldown_s": 600, "notify_clear": false
               },
               "steamvr.gpu_wait_failures": {
-                "enabled": true, "threshold": 3, "for_s": 0,
-                "clear_threshold": 1, "cooldown_s": 600, "notify_clear": false
+                "enabled": true, "threshold": 4, "for_s": 0,
+                "clear_threshold": 2, "cooldown_s": 600, "notify_clear": false
               }
             }
           }
