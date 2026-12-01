@@ -47,6 +47,9 @@ src/
     nvml_ffi.cr                      シムにある NVML の取得スレッドの lib 宣言
     nvml_reader.cr                   シムから NVML の計測値を読む NvmlReader 実装
     nvml_provider.cr                 NVML の計測値を読む境界と、それを計測値の名前へ直す取得元
+    page_fault_provider.cr           ハードページフォールトの累計を読む境界と、それを毎秒の回数へ直す取得元
+    page_fault_reader.cr             NtQuerySystemInformation から累計を読む PageFaultReader 実装
+    vrcompositor_provider.cr         SteamVR のコンポジタのログの追記分から、GPU の処理待ちの失敗を数える取得元
     repository.cr                    計測値の取得元の抽象と、状態が変わった規則を返す SourceRepository 実装
     usecase.cr                       共通の整形を継承した MessageBuilder
   xsoverlay/                       シンク実装：XSOverlay
@@ -199,6 +202,7 @@ NVIDIA の GPU が応答を止めると NVML の呼び出しは戻らなくな�
 `sample` は主ループの中で呼ばれるため、待ちうる取得はここで行えない。
 GPU の計測値のように、GPU が応答を止めると取得も戻らなくなるものは、別のスレッドで取り、`sample` では最後に取れた値を書く。
 スレッドを立てる取得元は `start` と `stop` を実装する。ソースの開始と停止、`providers` の切り替えに合わせて呼ばれる。
+前回の確認からの増分で値を求める取得元は、その状態を `stop` で捨てる。止めていた間の増分を、次に開始したときの値へ含めないためである。
 
 規則の条件は 1 つの計測値としきい値で表す。
 2 つの計測値を組み合わせる規則には `SecondaryCondition` を重ねる。発報には両方の条件が要り、どちらかが解除の側へ離れれば解除になる。

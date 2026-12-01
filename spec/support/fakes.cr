@@ -128,6 +128,18 @@ module Fakes
     end
   end
 
+  # 累計を決め打ちで返す SystemHealth::PageFaultReader 実装。nil を入れると取れなかったことにする。
+  class PageFaultReader < SystemHealth::PageFaultReader
+    property count : UInt32?
+
+    def initialize(@count : UInt32? = 0_u32)
+    end
+
+    def read : UInt32?
+      @count
+    end
+  end
+
   # 計測値を決め打ちで返す SystemHealth::MetricProvider 実装。
   # values を書き換えると、次の取得からその値を返す。error を入れると取得で例外を出す。
   class MetricProvider < SystemHealth::MetricProvider

@@ -420,11 +420,19 @@ module Config
           {
             "enabled": false,
             "polling_interval_s": 1,
-            "providers": {"memory": true, "nvml": true},
+            "providers": {"memory": true, "page_fault": true, "nvml": true, "vrcompositor": true},
             "alerts": {
               "memory.physical_usage": {
                 "enabled": true, "threshold": 95, "for_s": 120,
                 "clear_threshold": 90, "cooldown_s": 600, "notify_clear": false
+              },
+              "memory.commit_usage": {
+                "enabled": true, "threshold": 90, "for_s": 60,
+                "clear_threshold": 85, "cooldown_s": 600, "notify_clear": false
+              },
+              "memory.hard_faults": {
+                "enabled": true, "threshold": 200, "secondary_threshold": 90, "for_s": 30,
+                "clear_threshold": 100, "cooldown_s": 600, "notify_clear": false
               },
               "gpu.thermal_margin": {
                 "enabled": true, "threshold": 4, "for_s": 60,
@@ -436,6 +444,14 @@ module Config
               },
               "gpu.thermal_throttle": {
                 "enabled": true, "for_s": 0, "cooldown_s": 600, "notify_clear": false
+              },
+              "gpu.unresponsive": {
+                "enabled": true, "threshold": 5, "for_s": 0,
+                "clear_threshold": 1, "cooldown_s": 600, "notify_clear": false
+              },
+              "steamvr.gpu_wait_failures": {
+                "enabled": true, "threshold": 3, "for_s": 0,
+                "clear_threshold": 1, "cooldown_s": 600, "notify_clear": false
               }
             }
           }

@@ -16,4 +16,13 @@ module SystemHealth
 
     fun global_memory_status_ex = GlobalMemoryStatusEx(buffer : MemoryStatusEx*) : Int32
   end
+
+  # ハードページフォールトの累計を読むための宣言。
+  @[Link("ntdll")]
+  lib LibNtSysInfo
+    # 戻り値は NTSTATUS であり、負の値が失敗を表す。
+    fun nt_query_system_information = NtQuerySystemInformation(
+      information_class : Int32, information : Void*, length : UInt32, return_length : UInt32*,
+    ) : Int32
+  end
 end

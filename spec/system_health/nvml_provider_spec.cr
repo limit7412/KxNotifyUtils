@@ -24,6 +24,7 @@ describe SystemHealth::NvmlProvider do
       "gpu.thermal_margin_c"    => 3.0,
       "gpu.fan_percent"         => 100.0,
       "gpu.thermal_throttle"    => 1.0,
+      "gpu.response_delay_s"    => 0.0,
     })
   end
 
@@ -66,10 +67,17 @@ describe SystemHealth::NvmlProvider do
     collect(reader).should be_empty
   end
 
-  it "更新が止まった値は使わない" do
+  it "更新が止まった値は使わず、取得の遅れだけを計測値にする" do
     reader = Fakes::NvmlReader.new(sampling(age: 6.seconds, temperature_c: 60, limit_gpu_max_c: 88))
 
-    collect(reader).should be_empty
+    collect(reader).should eq({"gpu.response_delay_s" => 5.0})
+  end
+
+  it "取得の遅れは、取得の間隔を超えたぶんだけを数える" do
+    reader = Fakes::NvmlReader.new(sampling(age: 9.seconds, temperature_c: 60, limit_gpu_max_c: 88))
+
+    collect(reader, interval: 10.seconds)["gpu.response_delay_s"].should eq 0.0
+    collect(reader, interval: 2.seconds)["gpu.response_delay_s"].should eq 7.0
   end
 
   it "更新が止まったと見なすまでの時間は、取得の間隔に合わせて延びる" do
@@ -103,6 +111,9 @@ describe "GPU の温度の通知" do
       "gpu.thermal_throttle" => SystemHealth::RuleTexts.new(
         title: "温度制限", body: "現在 {gpu.temperature_c}℃",
         cleared_title: "解除", cleared_body: ""),
+      "gpu.unresponsive" => SystemHealth::RuleTexts.new(
+        title: "応答停止", body: "{value} 秒の遅れ",
+        cleared_title: "応答が戻った", cleared_body: ""),
     },
   )
 
@@ -175,6 +186,54 @@ describe "GPU の温度の通知" do
 
     target.poll_new(60.seconds).should be_empty
     target.poll_new(120.seconds).size.should eq 1
+  end
+end
+
+describe "GPU の応答停止の通知" do
+  texts = SystemHealth::Texts.new(
+    app_name: "システムヘルス",
+    rules: {
+      "gpu.unresponsive" => SystemHealth::RuleTexts.new(
+        title: "応答停止", body: "{value} 秒の遅れ",
+        cleared_title: "応答が戻った", cleared_body: "取得できる"),
+    },
+  )
+
+  it "取得が 5 秒遅れた周期に error を出し、応答が戻ったら解除する" do
+    reader = Fakes::NvmlReader.new(sampling(temperature_c: 60, limit_gpu_max_c: 88))
+    settings = SystemHealth::Settings.from_section(
+      JSON.parse(%({"alerts": {"gpu.unresponsive": {"notify_clear": true}}})))
+    target = SystemHealth::Repository.new(
+      [SystemHealth::NvmlProvider.new(reader).as(SystemHealth::MetricProvider)], settings, texts)
+    target.start
+    target.poll_new(0.seconds).should be_empty
+
+    # 事例では取得が最大 22 秒止まっていた。間隔の 1 秒を引いた 5 秒の遅れで発報する。
+    reader.sample = sampling(age: 5.seconds, temperature_c: 60, limit_gpu_max_c: 88)
+    target.poll_new(5.seconds).should be_empty
+    reader.sample = sampling(age: 6.seconds, temperature_c: 60, limit_gpu_max_c: 88)
+    fired = target.poll_new(6.seconds)
+
+    fired.map(&.app_id).should eq ["system_health.gpu.unresponsive"]
+    fired.first.body.should eq "5 秒の遅れ"
+    fired.first.icon.should eq Notify::Icon.builtin("error")
+
+    reader.sample = sampling(age: 22.seconds, temperature_c: 60, limit_gpu_max_c: 88)
+    target.poll_new(22.seconds).should be_empty
+
+    reader.sample = sampling(temperature_c: 60, limit_gpu_max_c: 88)
+    target.poll_new(23.seconds).map(&.title).should eq ["応答が戻った"]
+  end
+
+  it "取得スレッドが動いていない間は、応答停止と見なさない" do
+    reader = Fakes::NvmlReader.new(SystemHealth::NvmlSample.new(SystemHealth::NvmlSample::State::Unavailable))
+    target = SystemHealth::Repository.new(
+      [SystemHealth::NvmlProvider.new(reader).as(SystemHealth::MetricProvider)],
+      SystemHealth::Settings.new, texts)
+    target.start
+
+    target.poll_new(0.seconds).should be_empty
+    target.last_samples.has_key?("gpu.response_delay_s").should be_false
   end
 end
 

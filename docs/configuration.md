@@ -30,11 +30,19 @@
     "system_health": {
       "enabled": false,
       "polling_interval_s": 1,
-      "providers": { "memory": true, "nvml": true },
+      "providers": { "memory": true, "page_fault": true, "nvml": true, "vrcompositor": true },
       "alerts": {
         "memory.physical_usage": {
           "enabled": true, "threshold": 95, "for_s": 120,
           "clear_threshold": 90, "cooldown_s": 600, "notify_clear": false
+        },
+        "memory.commit_usage": {
+          "enabled": true, "threshold": 90, "for_s": 60,
+          "clear_threshold": 85, "cooldown_s": 600, "notify_clear": false
+        },
+        "memory.hard_faults": {
+          "enabled": true, "threshold": 200, "secondary_threshold": 90, "for_s": 30,
+          "clear_threshold": 100, "cooldown_s": 600, "notify_clear": false
         },
         "gpu.thermal_margin": {
           "enabled": true, "threshold": 4, "for_s": 60,
@@ -46,6 +54,14 @@
         },
         "gpu.thermal_throttle": {
           "enabled": true, "for_s": 0, "cooldown_s": 600, "notify_clear": false
+        },
+        "gpu.unresponsive": {
+          "enabled": true, "threshold": 5, "for_s": 0,
+          "clear_threshold": 1, "cooldown_s": 600, "notify_clear": false
+        },
+        "steamvr.gpu_wait_failures": {
+          "enabled": true, "threshold": 3, "for_s": 0,
+          "clear_threshold": 1, "cooldown_s": 600, "notify_clear": false
         }
       }
     }
@@ -244,23 +260,39 @@ VR 中に PC が不調になる前に、アプリを閉じる、負荷を下げ�
 | id | 取得元 | 条件 | 継続 | 解除 | 再発報の間隔 | アイコン |
 |---|---|---|---|---|---|---|
 | `memory.physical_usage` | `memory` | 物理メモリの使用率が 95% 以上 | 120 秒 | 90% 以下 | 600 秒 | warning |
+| `memory.commit_usage` | `memory` | コミット済みメモリが上限の 90% 以上 | 60 秒 | 85% 以下 | 600 秒 | warning |
+| `memory.hard_faults` | `page_fault`、`memory` | ディスクからのページの読み込みが毎秒 200 回以上、かつ物理メモリの使用率が 90% 以上 | 30 秒 | 読み込みが毎秒 100 回以下、または使用率が 85% 以下 | 600 秒 | warning |
 | `gpu.thermal_margin` | `nvml` | GPU の動作上限までの余裕が 4℃ 以下 | 60 秒 | 余裕が 8℃ 以上 | 600 秒 | warning |
 | `gpu.cooling_saturated` | `nvml` | 余裕が 6℃ 以下、かつファンが 95% 以上 | 60 秒 | 余裕が 10℃ 以上、またはファンが 85% 以下 | 600 秒 | warning |
 | `gpu.thermal_throttle` | `nvml` | GPU の温度制限が作動 | 即時 | 作動が止まる | 600 秒 | error |
+| `gpu.unresponsive` | `nvml` | GPU の計測値の取得が 5 秒以上遅れる | 即時 | 遅れが 1 秒以下 | 600 秒 | error |
+| `steamvr.gpu_wait_failures` | `vrcompositor` | SteamVR の GPU の処理待ちの失敗が直近 60 分で 3 回以上 | 即時 | 1 回以下 | 600 秒 | warning |
 
 数値は 1 台の PC の調査記録から決めた初期値である。
 `memory.physical_usage` は、VR を長時間続けた PC で 32 GB の物理メモリが満杯になっていた記録に基づく。
 通知が多すぎる、または遅すぎる場合は `threshold` と `for_s` で調整する。
 
+### メモリの規則
+
+`memory.commit_usage` と `memory.hard_faults` は、SteamVR が異常終了した日の記録に基づく。
+その日はコミット済みメモリが 51 GB まで増えていた。
+
+- **memory.commit_usage**：コミット済みメモリが、コミットの上限に対して占める割合で判定する。コミットの上限は物理メモリとページファイルの合計であり、達するとアプリのメモリ確保が失敗する。物理メモリの使用率とは別に見るのは、確保しただけで使っていないメモリは物理メモリを消費せず、使用率に表れないためである。上限はページファイルの設定で PC ごとに異なるため、絶対量ではなく割合をしきい値にしている。
+- **memory.hard_faults**：ディスクからページを読み込んだ回数（ハードページフォールト）の毎秒の値で判定する。`threshold` は毎秒の回数、`secondary_threshold` は物理メモリの使用率（%）である。読み込みはアプリの起動やファイルの読み込みでも増えるため、物理メモリの使用率が高いことを条件に重ね、メモリが足りずにページングしている状態だけを知らせる。回数は直近 10 秒の平均である。
+
+`memory.hard_faults` の回数のしきい値は、記録から決めた値ではない。
+ページングが続くと動作が重くなる回数は記憶装置の速さで変わるため、設定ウィンドウの「現在の状態」で平常時の値を見て調整する。
+回数はパフォーマンスモニターの「Memory\Page Reads/sec」と同じカウンタから求めている。
+
 ### GPU の温度の規則
 
-GPU の 3 つの規則は試験的な実装である。
+GPU の温度の 3 つの規則は試験的な実装である。
 VR 中に GPU が応答を止めて映像出力が失われる障害の調査に基づいており、止まる前に負荷を下げる機会を作ることを狙っている。
 調査した PC では、動作上限 88℃ に対して 84℃ 以上、ファン 100% の状態で停止が起きていた。
 ただし同じ温度は停止の無かった日にも 1 時間以上続いており、通知が出たからといって停止が近いとは限らない。
 
 計測値は NVIDIA のドライバが持つ NVML から取る。
-NVIDIA の GPU が無い PC では取得元 `nvml` が使えず、3 つの規則は発報しない。
+NVIDIA の GPU が無い PC では取得元 `nvml` が使えず、この 3 つと `gpu.unresponsive` は発報しない。
 使えなかったことは情報ログに残るだけで、通知もエラーも出ない。
 
 温度は絶対値ではなく、ドライバが返す動作上限までの余裕で判定する。
@@ -279,7 +311,30 @@ GPU が複数ある PC では、余裕が最も小さい 1 台の値で判定す
 GPU が応答を止めると、NVML からの取得も戻らなくなる。
 取得は主ループとは別のスレッドで行っているため、その間もトレイや通知の中継は止まらない。
 値が 5 秒（`polling_interval_s` の 3 倍のほうが長ければそちら）更新されなければ、古い値での判定をやめ、警告ログに残す。
-更新が止まったこと自体は、まだ通知にしていない。
+温度とファンの規則は、値が取れていない扱いになる。
+
+更新が止まったことは `gpu.unresponsive` が知らせる。
+計測値は、取得が予定の間隔（`polling_interval_s`）からどれだけ遅れているかの秒数である。
+SteamVR が異常終了した日には、終了の前に取得が最大 22 秒止まっていた。
+GPU が止まったままなら通知は HMD に出ない。この規則で対処の機会が得られるのは、止まった後に応答が戻る場合に限られる。
+
+### SteamVR のログの規則
+
+`steamvr.gpu_wait_failures` は、SteamVR のコンポジタのログ（`vrcompositor.txt`）を読む。
+コンポジタは GPU の処理が時間内に終わらないと、ログに「Failed to wait for GPU work」を残す。
+SteamVR が異常終了した日には、この行が終了前の 2 時間に 8 回出ていた。
+
+計測値は、この行が直近 60 分に追記された回数である。
+60 分の幅は固定で、設定では変えられない。変えられるのは回数のしきい値である。
+失敗が止まれば、60 分より前のものから数えを外れ、`clear_threshold` まで減ったところで解除になる。
+
+数えるのは、ソースを開始した後に追記された行だけである。
+開始より前の行を数えると、起動のたびに前の失敗で通知が出直すためである。
+SteamVR は起動のたびにログを作り直す。作り直されたログは先頭から読む。
+
+ログの場所は `%LOCALAPPDATA%\openvr\openvrpaths.vrpath` の `log` から得る。
+得られなければ `%ProgramFiles(x86)%\Steam\logs` を試す。
+どちらにもログが無い PC では、この規則は値が取れていない扱いになり、発報しない。
 
 ### 発報と解除
 
@@ -331,7 +386,7 @@ GPU が応答を止めると、NVML からの取得も戻らなくなる。
 |---|---|
 | 監視していない | ソースが無効である |
 | 無効 | その規則を無効にしてある |
-| 値が取れていない | 判定に要る計測値が取れていない。NVIDIA 以外の GPU では、GPU の規則がこの状態になる |
+| 値が取れていない | 判定に要る計測値が取れていない。NVIDIA 以外の GPU では GPU の規則が、SteamVR のログが無い PC では SteamVR の規則がこの状態になる |
 | 正常 | 条件が成り立っていない |
 | 条件が成立 | 条件が成り立ち、継続の秒数か再通知までの間隔を数えている。通知が出るまでの残り秒数が出る |
 | 警告中 | 通知を出した後で、計測値が解除の値まで戻っていない |
