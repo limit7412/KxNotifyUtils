@@ -87,17 +87,29 @@ describe "ページングの多発の通知" do
         cleared_title: "収まった", cleared_body: ""),
     })
 
-  it "読み込みが毎秒 200 回以上で、物理メモリの使用率も 90% 以上の状態が 30 秒続いたら warning を出す" do
-    provider = Fakes::MetricProvider.new(values: {METRIC => 450.0, "memory.physical_usage_percent" => 93.0})
+  it "読み込みが毎秒 2000 回以上で、物理メモリの使用率も 90% 以上の状態が 60 秒続いたら warning を出す" do
+    provider = Fakes::MetricProvider.new(values: {METRIC => 4500.0, "memory.physical_usage_percent" => 93.0})
     target = SystemHealth::Repository.new(
       [provider.as(SystemHealth::MetricProvider)], SystemHealth::Settings.new, texts)
     target.start
 
     target.poll_new(0.seconds).should be_empty
-    fired = target.poll_new(30.seconds)
+    target.poll_new(59.seconds).should be_empty
+    fired = target.poll_new(60.seconds)
 
     fired.map(&.app_id).should eq ["system_health.memory.hard_faults"]
-    fired.first.body.should eq "毎秒 450 回（使用率 93%）"
+    fired.first.body.should eq "毎秒 4500 回（使用率 93%）"
+  end
+
+  it "キャッシュに無いファイルを読む程度の読み込みでは、物理メモリの使用率が高くても知らせない" do
+    # 実機では、256 MB のファイルを読むだけで毎秒 700 回に達した。
+    provider = Fakes::MetricProvider.new(values: {METRIC => 700.0, "memory.physical_usage_percent" => 94.0})
+    target = SystemHealth::Repository.new(
+      [provider.as(SystemHealth::MetricProvider)], SystemHealth::Settings.new, texts)
+    target.start
+
+    target.poll_new(0.seconds).should be_empty
+    target.poll_new(300.seconds).should be_empty
   end
 
   it "物理メモリに空きがある間は、読み込みが多くても知らせない" do

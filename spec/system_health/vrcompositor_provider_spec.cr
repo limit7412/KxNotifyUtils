@@ -64,9 +64,39 @@ describe SystemHealth::VrCompositorLogProvider do
       harness.append(OTHER)
       harness.failures(0.seconds)
 
-      harness.append(FAILURE + OTHER + FAILURE)
-      harness.failures(1.second).should eq 2.0
-      harness.failures(2.seconds).should eq 2.0
+      harness.append(FAILURE + OTHER)
+      harness.failures(1.second).should eq 1.0
+      harness.failures(2.seconds).should eq 1.0
+    end
+  end
+
+  it "続けて出た失敗の行は、まとめて 1 回と数える" do
+    with_harness do |harness|
+      harness.append(OTHER)
+      harness.failures(0.seconds)
+
+      # 実機のログでは、失敗は数秒のうちに数行から数十行まとまって出ていた。
+      harness.append(FAILURE * 8)
+      harness.failures(1.second).should eq 1.0
+      harness.append(FAILURE * 13)
+      harness.failures(6.seconds).should eq 1.0
+    end
+  end
+
+  it "前の失敗の行から 60 秒空いたら、別の 1 回として数える" do
+    with_harness do |harness|
+      harness.append(OTHER)
+      harness.failures(0.seconds)
+      harness.append(FAILURE)
+      harness.failures(10.seconds).should eq 1.0
+
+      harness.append(FAILURE)
+      harness.failures(69.seconds).should eq 1.0
+      # 間隔は直前の行から測る。かたまりの始まりからではない。
+      harness.append(FAILURE)
+      harness.failures(128.seconds).should eq 1.0
+      harness.append(FAILURE)
+      harness.failures(188.seconds).should eq 2.0
     end
   end
 
@@ -113,7 +143,7 @@ describe SystemHealth::VrCompositorLogProvider do
       harness.failures(1.second).should eq 1.0
 
       File.write(harness.path, FAILURE)
-      harness.failures(2.seconds).should eq 2.0
+      harness.failures(2.minutes).should eq 2.0
     end
   end
 
@@ -124,8 +154,9 @@ describe SystemHealth::VrCompositorLogProvider do
 
       # SteamVR は前のログを別の名前へ移し、同じ名前で新しいログを作る。
       File.rename(harness.path, harness.path + ".previous")
-      File.write(harness.path, FAILURE + OTHER * 5 + FAILURE)
-      harness.failures(1.second).should eq 2.0
+      # 失敗の行は、前の読み取り位置より手前にだけ置く。
+      File.write(harness.path, FAILURE + OTHER * 5)
+      harness.failures(1.second).should eq 1.0
     end
   end
 
@@ -219,7 +250,7 @@ describe SystemHealth::VrCompositorLogProvider do
 end
 
 describe "SteamVR の GPU 待ち失敗の通知" do
-  it "直近 60 分の失敗が 3 回に達した周期に warning を出し、減れば解除する" do
+  it "直近 60 分の失敗が 4 回に達した周期に warning を出し、減れば解除する" do
     with_harness do |harness|
       texts = SystemHealth::Texts.new(
         app_name: "システムヘルス",
@@ -240,21 +271,27 @@ describe "SteamVR の GPU 待ち失敗の通知" do
       end
       poll.call(0.seconds).should be_empty
 
-      # 事例の頻度（2 時間で 8 回）にならい、15 分おきに失敗を書く。
-      harness.append(FAILURE)
+      # 異常終了した日のログにならい、まとまった失敗を間を空けて書く。
+      harness.append(FAILURE * 4)
       poll.call(15.minutes).should be_empty
-      harness.append(FAILURE)
+      harness.append(FAILURE * 6)
       poll.call(30.minutes).should be_empty
       harness.append(FAILURE)
-      fired = poll.call(45.minutes)
+      poll.call(45.minutes).should be_empty
+      harness.append(FAILURE * 2)
+      fired = poll.call(55.minutes)
 
       fired.map(&.app_id).should eq ["system_health.steamvr.gpu_wait_failures"]
-      fired.first.body.should eq "直近 60 分で 3 回"
+      fired.first.body.should eq "直近 60 分で 4 回"
       fired.first.icon.should eq Notify::Icon.builtin("warning")
 
-      # 失敗が止まると、60 分より前のものから数えを外れる。1 回まで減ったところで解除になる。
+      # 失敗が止まると、60 分より前のものから数えを外れる。2 回まで減ったところで解除になる。
       poll.call(75.minutes).should be_empty
-      poll.call(90.minutes).map(&.body).should eq ["1 回"]
+      poll.call(90.minutes).map(&.body).should eq ["2 回"]
+
+      # SteamVR を閉じたときに出る数十行は 1 回であり、それだけでは発報しない。
+      harness.append(FAILURE * 39)
+      poll.call(200.minutes).should be_empty
     end
   end
 end
