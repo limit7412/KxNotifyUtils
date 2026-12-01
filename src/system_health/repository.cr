@@ -32,11 +32,13 @@ module SystemHealth
     end
   end
 
-  # 物理メモリの使用率を取る。
+  # 物理メモリの使用率と、コミット済みメモリの上限に対する割合を取る。
   #
   # GlobalMemoryStatusEx はカーネルが持つ値を読むだけで待ちが無く、主ループから直に呼べる。
   class MemoryProvider < MetricProvider
     PROVIDER_ID = "memory"
+
+    BYTES_PER_GB = 1024.0 ** 3
 
     def provider_id : String
       PROVIDER_ID
@@ -47,11 +49,31 @@ module SystemHealth
         status = LibSysInfo::MemoryStatusEx.new
         status.length = sizeof(LibSysInfo::MemoryStatusEx).to_u32
         return if LibSysInfo.global_memory_status_ex(pointerof(status)) == 0
-        return if status.total_phys == 0
 
-        used = status.total_phys - status.avail_phys
-        samples[Metric::MEMORY_PHYSICAL_USAGE] = used.to_f64 * 100.0 / status.total_phys.to_f64
+        MemoryProvider.write(
+          samples, status.total_phys, status.avail_phys, status.total_page_file, status.avail_page_file)
       {% end %}
+    end
+
+    # OS が返したバイト数を計測値へ直す。
+    #
+    # commit_limit と commit_available は MEMORYSTATUSEX の ullTotalPageFile と ullAvailPageFile である。
+    # 名前に反してページファイルの大きさではなく、コミットの上限と、あと確保できる量を表す。
+    # 合計が 0 の組は計測値を書かない。0 で割った値で規則を判定するわけにはいかない。
+    def self.write(
+      samples : Hash(String, Float64),
+      total_phys : UInt64, avail_phys : UInt64, commit_limit : UInt64, commit_available : UInt64,
+    ) : Nil
+      if total_phys > 0
+        used = total_phys - {avail_phys, total_phys}.min
+        samples[Metric::MEMORY_PHYSICAL_USAGE] = used.to_f64 * 100.0 / total_phys.to_f64
+      end
+      if commit_limit > 0
+        committed = commit_limit - {commit_available, commit_limit}.min
+        samples[Metric::MEMORY_COMMIT_USAGE] = committed.to_f64 * 100.0 / commit_limit.to_f64
+        samples[Metric::MEMORY_COMMIT_USED] = committed.to_f64 / BYTES_PER_GB
+        samples[Metric::MEMORY_COMMIT_LIMIT] = commit_limit.to_f64 / BYTES_PER_GB
+      end
     end
   end
 

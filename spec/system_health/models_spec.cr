@@ -154,6 +154,16 @@ describe SystemHealth::Settings do
 end
 
 describe SystemHealth::RuleDefinition do
+  it "GPU 待ち失敗を 1 回で発報する設定では、解除のしきい値が 0 になる" do
+    section = JSON.parse(%({"alerts": {"steamvr.gpu_wait_failures": {"threshold": 1}}}))
+    failures = SystemHealth::Settings.from_section(section).rules.find!(&.id.==("steamvr.gpu_wait_failures"))
+
+    SystemHealth::Settings.validate(section).should be_empty
+    failures.clear_threshold.should eq 0.0
+    failures.satisfied?({"steamvr.gpu_wait_failures" => 1.0}).should be_true
+    failures.cleared?({"steamvr.gpu_wait_failures" => 1.0}).should be_false
+  end
+
   it "規則の id は重複しない" do
     ids = SystemHealth::RULES.map(&.id)
 

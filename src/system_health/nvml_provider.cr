@@ -88,6 +88,8 @@ module SystemHealth
 
     def initialize(@reader : NvmlReader)
       @stale_after = MIN_STALE_AFTER
+      # 取得スレッドが値を取る間隔。取得の遅れは、経過時間からこの間隔を引いて求める。
+      @interval = 1.second
       # 直前に見た状態。切り替わりをログへ残すために持つ。
       @state = NvmlSample::State::Stopped
       @stale = false
@@ -99,6 +101,7 @@ module SystemHealth
 
     def start(interval : Time::Span) : Nil
       @stale_after = {MIN_STALE_AFTER, interval * 3}.max
+      @interval = interval
       @reader.start(interval)
     end
 
@@ -112,6 +115,10 @@ module SystemHealth
       current = @reader.read
       report_state(current)
       return unless current.state.sampling?
+
+      # 取得の遅れは、値が古くなっても書き続ける。古くなること自体がこの計測値の表す異常である。
+      # 経過時間は平常でも取得の間隔まで伸びるため、間隔を超えたぶんだけを遅れとする。
+      samples[Metric::GPU_RESPONSE_DELAY] = {(current.age - @interval).total_seconds, 0.0}.max
 
       stale = current.age > @stale_after
       report_stale(stale, current)
@@ -159,7 +166,7 @@ module SystemHealth
       return if stale == @stale
       @stale = stale
       if stale
-        Log.warn { "NVML の値が #{current.age.total_seconds.round(1)} 秒更新されていない。GPU の計測値を使わない" }
+        Log.warn { "NVML の値が #{current.age.total_seconds.round(1)} 秒更新されていない。GPU の温度とファンの計測値を使わない" }
       else
         Log.info { "NVML の値が更新されるようになった" }
       end

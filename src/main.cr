@@ -29,8 +29,11 @@ require "./steamvr/usecase"
 require "./system_health/models"
 require "./system_health/nvml_provider"
 require "./system_health/nvml_reader"
+require "./system_health/page_fault_provider"
+require "./system_health/page_fault_reader"
 require "./system_health/repository"
 require "./system_health/usecase"
+require "./system_health/vrcompositor_provider"
 require "./update/installer"
 require "./update/models"
 require "./update/repository"
@@ -131,7 +134,11 @@ module KxNotifyUtils
       @health_source = SystemHealth::Repository.new(
         [
           SystemHealth::MemoryProvider.new.as(SystemHealth::MetricProvider),
+          SystemHealth::PageFaultProvider.new(SystemHealth::NtPageFaultReader.new).as(SystemHealth::MetricProvider),
           SystemHealth::NvmlProvider.new(SystemHealth::ShimNvmlReader.new).as(SystemHealth::MetricProvider),
+          SystemHealth::VrCompositorLogProvider.new(-> {
+            SystemHealth::VrCompositorLogProvider.locate(ENV["LOCALAPPDATA"]?, ENV["ProgramFiles(x86)"]?)
+          }).as(SystemHealth::MetricProvider),
         ],
         SystemHealth::Settings.new, system_health_texts)
       @health_slot = SourceSlot.new(@health_source, "system_health")

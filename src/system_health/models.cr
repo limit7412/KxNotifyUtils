@@ -34,6 +34,14 @@ module SystemHealth
   module Metric
     # 物理メモリの使用率（パーセント）。
     MEMORY_PHYSICAL_USAGE = "memory.physical_usage_percent"
+    # コミット済みメモリの、コミット上限に対する割合（パーセント）。
+    # コミット上限は物理メモリとページファイルの合計であり、達すると確保が失敗する。
+    MEMORY_COMMIT_USAGE = "memory.commit_usage_percent"
+    # コミット済みメモリとコミット上限（GB）。通知の文面に載せるための値である。
+    MEMORY_COMMIT_USED  = "memory.commit_used_gb"
+    MEMORY_COMMIT_LIMIT = "memory.commit_limit_gb"
+    # ハードページフォールトの毎秒の回数。ディスクから読まなければ解決できなかったフォールトを数える。
+    MEMORY_HARD_FAULTS = "memory.hard_faults_per_s"
     # GPU の温度（℃）。
     GPU_TEMPERATURE = "gpu.temperature_c"
     # GPU の動作上限の温度（℃）。機種ごとに異なり、ドライバが返す。
@@ -44,6 +52,13 @@ module SystemHealth
     GPU_FAN = "gpu.fan_percent"
     # 温度制限が作動しているか。作動中は 1、そうでなければ 0。
     GPU_THERMAL_THROTTLE = "gpu.thermal_throttle"
+    # GPU の計測値の取得が、予定の間隔からどれだけ遅れているか（秒）。
+    # GPU かドライバが応答を止めると、取得が戻らなくなり伸び続ける。
+    GPU_RESPONSE_DELAY = "gpu.response_delay_s"
+    # SteamVR のコンポジタが GPU の処理待ちに失敗した回数。直近の一定時間ぶんを数える。
+    STEAMVR_GPU_WAIT_FAILURES = "steamvr.gpu_wait_failures"
+    # 上の回数を数えている時間の幅（分）。通知の文面に載せるための値である。
+    STEAMVR_GPU_WAIT_WINDOW = "steamvr.gpu_wait_window_min"
   end
 
   # 規則に重ねる 2 つ目の条件。
@@ -120,10 +135,21 @@ module SystemHealth
   # 数値は 1 台の PC の調査記録から決めた初期値である。
   # 物理メモリは、VR を長時間続けた PC で 32 GB が満杯になっていた記録に基づく。
   #
+  # コミットとページングの規則は、SteamVR が異常終了した日の記録に基づく。
+  # その日はコミット済みメモリが 51 GB まで増えていた。
+  # コミットは絶対量ではなく上限に対する割合で見る。上限はページファイルの大きさで PC ごとに異なる。
+  # ハードページフォールトは、物理メモリに空きがあっても起動直後やファイルの読み込みで増える。
+  # 物理メモリの使用率を 2 つ目の条件に重ね、メモリが足りずにページングしている状態だけを拾う。
+  # 回数のしきい値は記録から決めたものではない仮の値であり、実機で確かめて見直す。
+  #
   # GPU の温度は絶対値ではなく、ドライバが返す動作上限までの余裕で見る。
   # 上限は機種で異なり、絶対値を既定にすると他の機種で誤る。
   # 調査した PC では、上限 88℃ に対して 84℃ 以上の状態で映像出力が止まっていた。
   # 同じ温度は止まらなかった日にも長く続いており、継続時間を条件に入れて頻度を抑えている。
+  #
+  # 最後の 2 つは、SteamVR が異常終了する前に表れていた兆候を見る。
+  # 異常終了した日には、GPU の計測値の取得が最大 22 秒止まり、
+  # コンポジタのログに GPU の処理待ちの失敗が終了前の 2 時間で 8 回残っていた。
   RULES = [
     RuleDefinition.new(
       id: "memory.physical_usage",
@@ -135,6 +161,35 @@ module SystemHealth
       for_s: 120,
       clear_margin: 5.0,
       cooldown_s: 600,
+    ),
+    RuleDefinition.new(
+      id: "memory.commit_usage",
+      metric: Metric::MEMORY_COMMIT_USAGE,
+      direction: Direction::AtOrAbove,
+      severity: Severity::Warning,
+      threshold: 90.0,
+      threshold_range: 1.0..100.0,
+      for_s: 60,
+      clear_margin: 5.0,
+      cooldown_s: 600,
+    ),
+    RuleDefinition.new(
+      id: "memory.hard_faults",
+      metric: Metric::MEMORY_HARD_FAULTS,
+      direction: Direction::AtOrAbove,
+      severity: Severity::Warning,
+      threshold: 200.0,
+      threshold_range: 1.0..100000.0,
+      for_s: 30,
+      clear_margin: 100.0,
+      cooldown_s: 600,
+      secondary: SecondaryCondition.new(
+        metric: Metric::MEMORY_PHYSICAL_USAGE,
+        direction: Direction::AtOrAbove,
+        threshold: 90.0,
+        threshold_range: 1.0..100.0,
+        clear_margin: 5.0,
+      ),
     ),
     RuleDefinition.new(
       id: "gpu.thermal_margin",
@@ -180,10 +235,39 @@ module SystemHealth
       clear_margin: 1.0,
       cooldown_s: 600,
     ),
+    # 取得の遅れは、応答が戻れば 0 へ戻る。止まっている間に知らせるため、継続時間は置かない。
+    # 5 秒は、取得元が値を古いと見なして使わなくなる時間の下限と同じである。
+    RuleDefinition.new(
+      id: "gpu.unresponsive",
+      metric: Metric::GPU_RESPONSE_DELAY,
+      direction: Direction::AtOrAbove,
+      severity: Severity::Error,
+      threshold: 5.0,
+      threshold_range: 1.0..600.0,
+      for_s: 0,
+      clear_margin: 4.0,
+      cooldown_s: 600,
+    ),
+    # 回数は直近 60 分ぶんであり、失敗が止まれば時間とともに減って解除になる。
+    # 2 時間で 8 回の記録は 60 分あたり 4 回にあたり、しきい値はそれより低く置いてある。
+    # 範囲の下限を 0 にしてあるのは、解除のしきい値に 0 を書けるようにするためである。
+    # 下限が 1 だと、1 回で発報する設定では解除のしきい値も 1 になり、
+    # 発報した回数のままで解除の条件が成り立って、発報と解除を繰り返す。
+    RuleDefinition.new(
+      id: "steamvr.gpu_wait_failures",
+      metric: Metric::STEAMVR_GPU_WAIT_FAILURES,
+      direction: Direction::AtOrAbove,
+      severity: Severity::Warning,
+      threshold: 3.0,
+      threshold_range: 0.0..1000.0,
+      for_s: 0,
+      clear_margin: 2.0,
+      cooldown_s: 600,
+    ),
   ]
 
   # 取得元の識別子。providers の鍵に使う。
-  KNOWN_PROVIDERS = %w[memory nvml]
+  KNOWN_PROVIDERS = %w[memory page_fault nvml vrcompositor]
 
   def self.rule?(id : String) : RuleDefinition?
     RULES.find { |rule| rule.id == id }
