@@ -250,13 +250,16 @@ module SystemHealth
     ),
     # 回数は直近 60 分ぶんであり、失敗が止まれば時間とともに減って解除になる。
     # 2 時間で 8 回の記録は 60 分あたり 4 回にあたり、しきい値はそれより低く置いてある。
+    # 範囲の下限を 0 にしてあるのは、解除のしきい値に 0 を書けるようにするためである。
+    # 下限が 1 だと、1 回で発報する設定では解除のしきい値も 1 になり、
+    # 発報した回数のままで解除の条件が成り立って、発報と解除を繰り返す。
     RuleDefinition.new(
       id: "steamvr.gpu_wait_failures",
       metric: Metric::STEAMVR_GPU_WAIT_FAILURES,
       direction: Direction::AtOrAbove,
       severity: Severity::Warning,
       threshold: 3.0,
-      threshold_range: 1.0..1000.0,
+      threshold_range: 0.0..1000.0,
       for_s: 0,
       clear_margin: 2.0,
       cooldown_s: 600,
