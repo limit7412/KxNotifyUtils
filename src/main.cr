@@ -1443,7 +1443,19 @@ module KxNotifyUtils
       @source_slots.each { |slot| slot.repository.stop rescue nil if slot.started }
       @tray.stop rescue nil
       @openvr.close rescue nil
-      UIng.uninit rescue nil
+      # libui-ng の後始末（UIng.uninit）は呼ばない（issue #91）。
+      #
+      # uiUninit は最後に、解放されていない確保が libui-ng の中に残っていないかを確かめ、
+      # 残っていれば abort() でプロセスを落とす。
+      # 設定ウィンドウは閉じても隠すだけで、常駐の間じゅう破棄しない。
+      # そのため終了の時点では必ず確保が残っており、呼ぶと終了のたびに
+      # 例外コード 0xc0000409 の異常終了が Windows のイベントログへ残る。
+      # abort() は例外ではないので、rescue では止められない。
+      #
+      # uiUninit が行うのはウィンドウクラスの登録解除や COM の終了であり、
+      # どれもプロセスの終了とともに OS が片付ける。
+      # 確保を残さず破棄する道もあるが、ウィンドウのほかに Table のモデルなども
+      # 1 つ残らず解放する必要があり、漏れが 1 つでもあれば同じ異常終了へ戻る。
     end
   end
 end
