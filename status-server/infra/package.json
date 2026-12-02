@@ -14,6 +14,6 @@
   "dependencies": {
     "@pulumi/aws": "7.55.0",
     "@pulumi/cloudflare": "6.24.0",
-    "@pulumi/pulumi": "3.278.0"
+    "@pulumi/pulumi": "3.279.0"
   }
 }
