@@ -31,7 +31,7 @@ permissions:
 env:
   # ameba のコミット固定と噛み合う版に揃える。
   # 上げるときは status-server/backend/shard.yml の ameba の指定と合わせて確認すること。
-  CRYSTAL_VERSION: 1.21.0
+  CRYSTAL_VERSION: 1.22.3
 
 jobs:
   # 変更が対象に触れているかを判定する。判定の中身と、`on` の `paths` を

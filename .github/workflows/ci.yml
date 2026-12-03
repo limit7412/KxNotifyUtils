@@ -15,7 +15,7 @@ jobs:
 
       - uses: crystal-lang/install-crystal@v1.10.0
         with:
-          crystal: 1.21.0
+          crystal: 1.22.3
 
       - name: 依存 shard を取得する
         # uing の postinstall は libui-ng の静的ライブラリを GitHub から取得する。
