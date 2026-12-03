@@ -14,7 +14,7 @@ set -euo pipefail
 
 # Crystal の版は status-server-backend-ci.yml と揃えて固定する。
 # latest のままだと、CI が検証したのと違うコンパイラで本番の成果物が作られる。
-CRYSTAL_VERSION="${CRYSTAL_VERSION:-1.21.0}"
+CRYSTAL_VERSION="${CRYSTAL_VERSION:-1.22.3}"
 
 here=$(cd "$(dirname "$0")" && pwd)
 cd "$here"
