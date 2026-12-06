@@ -140,6 +140,10 @@ SteamVR が動いている間、ダッシュボードに「KxNotifyUtils」の�
 
 直近の通知はメモリにだけ持ち、常駐を起動し直すと消える。
 
+![ダッシュボードのタブ](images/frame-dashboard.png)
+
+画像は `scripts/preview_dashboard.cr` で描いたもので、実機の画面ではない。
+
 画面は libcairo で描いた画素を SteamVR へ渡す。libcairo と `libopenvr_api.so` は Frame に入っているものを実行時に読み込む。
 どちらかが見つからないときはタブを出さないだけで、中継と通知は続ける。
 SteamVR が動いていない間は 30 秒ごとにつなぎ直す。SteamVR を起こすことはしない。
