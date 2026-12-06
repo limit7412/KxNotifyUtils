@@ -177,7 +177,8 @@ module Dashboard
     # 文を幅に収まる行へ折り返す。改行があれば、そこでも分ける。
     #
     # 字の単位で折る。日本語は語の区切りに空白が無く、英語も 1 行が短いので、語の途中で折れても読める。
-    private def wrap(canvas : Canvas, text : String, size : Float64, width : Float64) : Array(String)
+    # bold には、描くときと同じ太さを渡す。太字は英字の幅が広く、通常の太さで測ると右端からはみ出す。
+    private def wrap(canvas : Canvas, text : String, size : Float64, width : Float64, bold : Bool = false) : Array(String)
       lines = [] of String
       text.each_line do |paragraph|
         chars = paragraph.chars
@@ -187,7 +188,7 @@ module Dashboard
         end
         start = 0
         while start < chars.size
-          count = wrap_count(canvas, chars, start, size, width)
+          count = wrap_count(canvas, chars, start, size, width, bold)
           lines << chars[start, count].join
           start += count
         end
@@ -203,9 +204,9 @@ module Dashboard
     # 測るのは 1 行に入る程度の字数だけにする。残りの全文を上限に探すと、改行の無い長い本文で、
     # 行ごとに全文を測り直すことになり、長さの二乗の時間がかかる。
     # 収まる間は試す字数を倍にし、収まらなくなったところで、その間を二分探索する。
-    private def wrap_count(canvas : Canvas, chars : Array(Char), start : Int32, size : Float64, width : Float64) : Int32
+    private def wrap_count(canvas : Canvas, chars : Array(Char), start : Int32, size : Float64, width : Float64, bold : Bool = false) : Int32
       remaining = chars.size - start
-      fits = ->(count : Int32) { canvas.text_width(chars[start, count].join, size) <= width }
+      fits = ->(count : Int32) { canvas.text_width(chars[start, count].join, size, bold: bold) <= width }
 
       low = 1
       high = Math.min(WRAP_PROBE, remaining)

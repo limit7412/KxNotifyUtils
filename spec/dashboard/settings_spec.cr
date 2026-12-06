@@ -52,6 +52,13 @@ module Dashboard
       super
     end
   end
+
+  # 太字の幅が通常より広い Canvas。英字の書体の振る舞いに合わせる。
+  class BoldWideSpecCanvas < SettingsSpecCanvas
+    def text_width(text : String, size : Float64, bold : Bool = false) : Float64
+      super * (bold ? 1.25 : 1.0)
+    end
+  end
 end
 
 # 押された位置を外から積める、SteamVR の代わり。
@@ -1054,6 +1061,16 @@ describe "通知の内容のページ" do
     settings_view.render(page, detail_snapshot(rows), Dashboard::Page::Detail, detail: rows[0])
     page.texts.should contain "一行目"
     page.texts.select(&.starts_with?("長")).join.should eq "長" * 300
+  end
+
+  it "件名は太字の幅で折り返し、右端からはみ出さない" do
+    row = detail_rows[0].copy_with(title: "W" * 300)
+    canvas = Dashboard::BoldWideSpecCanvas.new
+    settings_view.render(canvas, detail_snapshot([row]), Dashboard::Page::Detail, detail: row)
+    lines = canvas.texts.select(&.starts_with?("W"))
+    lines.join.should eq "W" * 300
+    limit = Dashboard::View::WIDTH - Dashboard::View::MARGIN * 2
+    lines.each { |line| canvas.text_width(line, Dashboard::View::BODY_SIZE, bold: true).should be <= limit }
   end
 
   it "改行の無い長い本文でも、測る字数は本文の長さに比例する程度に収まる" do

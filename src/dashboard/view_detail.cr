@@ -73,7 +73,7 @@ module Dashboard
 
     private def build_detail_sheets(canvas : Canvas, row : Row) : Array(Array(DetailLine))
       width = WIDTH - MARGIN * 2 - 8.0
-      lines = wrap(canvas, row.title, BODY_SIZE, width).map { |text| DetailLine.new(text, bold: true) }
+      lines = wrap(canvas, row.title, BODY_SIZE, width, bold: true).map { |text| DetailLine.new(text, bold: true) }
       lines << DetailLine.new("", gap: true)
       if row.body.strip.empty?
         lines << DetailLine.new(t("dashboard.detail.no_body"), muted: true)
