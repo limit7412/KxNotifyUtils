@@ -44,6 +44,7 @@ require "./win_notification/models"
 require "./win_notification/repository"
 require "./win_notification/usecase"
 require "./xsoverlay/models"
+require "./xsoverlay/routing_repository"
 require "./xsoverlay/udp_repository"
 require "./xsoverlay/websocket_repository"
 
@@ -464,7 +465,7 @@ module KxNotifyUtils
       rebuild_sinks(@config.current)
     end
 
-    # 送信経路もポートも接続の張り直しが要るため、設定が変わったら通知先を作り直す。
+    # 送信経路も送り先もポートも接続の張り直しが要るため、設定が変わったら通知先を作り直す。
     # 変わっていなければ何もしない。設定を保存するたびに接続が切れるのを避けるためである。
     private def rebuild_sinks(root : ::Config::Root) : Nil
       settings = XSOverlay::Settings.from_section(root.sink(XSOverlay::SINK_ID))
@@ -476,13 +477,13 @@ module KxNotifyUtils
       @sink_signature = signature
       return unless settings.enabled
 
-      sink = case settings.transport
-             in XSOverlay::Transport::Websocket then XSOverlay::WebsocketRepository.new(settings)
-             in XSOverlay::Transport::Udp       then XSOverlay::UdpRepository.new(settings)
-             end
+      sink = XSOverlay::RoutingRepository.build(settings, -> { @steamvr.frame_hmd? })
       @sinks << sink
       sink.start
-      Log.info { "通知先を組み立てた: #{sink.sink_id} (#{settings.transport.to_s.downcase})" }
+      Log.info do
+        "通知先を組み立てた: #{sink.sink_id} " \
+        "(#{settings.transport.to_s.downcase}, 送り先 #{settings.destination.to_s.downcase})"
+      end
     end
 
     private def start_tray : Bool

@@ -40,7 +40,13 @@ module XSOverlay
     end
 
     def endpoint : String
-      "ws://localhost:#{@settings.websocket_port}/?client=#{URI.encode_path_segment(CLIENT_NAME)}"
+      "ws://#{url_host}:#{@settings.websocket_port}/?client=#{URI.encode_path_segment(CLIENT_NAME)}"
+    end
+
+    # URL に書くホスト。IPv6 のリテラルは角括弧で囲まないと、ポートの区切りと見分けられない。
+    private def url_host : String
+      host = @settings.host
+      host.includes?(':') ? "[#{host}]" : host
     end
 
     def start : Nil

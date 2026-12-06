@@ -57,6 +57,7 @@ src/
     models.cr                        通知オブジェクトとエンベロープ、sinks.xsoverlay の設定
     websocket_repository.cr          WebSocket 送信
     udp_repository.cr                UDP 送信（レガシー）
+    routing_repository.cr            PC と Steam Frame のどちらへ送るかの判断
   sleep/                           睡眠時の停止
     models.cr                        止めている理由
     repository.cr                    外部アプリから睡眠の状態を読む Signal の抽象

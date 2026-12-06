@@ -32,6 +32,7 @@ module Runtime
     TIMEOUT_MODES   = %w[dynamic fixed]
     FILTER_MODES    = %w[blacklist whitelist]
     TRANSPORTS      = %w[websocket udp]
+    DESTINATIONS    = %w[auto pc frame]
     LOG_LEVELS      = %w[trace debug info notice warn error fatal none]
     LANGUAGES       = %w[auto ja en]
     UPDATE_CHANNELS = %w[stable test]
@@ -626,13 +627,21 @@ module Runtime
 
       form = UIng::Form.new(padded: true)
       form.append(
+        I18n.t("settings.sinks.destination"),
+        combo("sinks.xsoverlay.destination", choices("destination", DESTINATIONS)),
+        false,
+      )
+      form.append(
         I18n.t("settings.sinks.transport"),
         radio("sinks.xsoverlay.transport", choices("transport", TRANSPORTS)),
         false,
       )
+      form.append(I18n.t("settings.sinks.host"), entry("sinks.xsoverlay.host"), false)
       form.append(I18n.t("settings.sinks.websocket_port"), spin("sinks.xsoverlay.websocket_port", 1, 65535), false)
       form.append(I18n.t("settings.sinks.udp_port"), spin("sinks.xsoverlay.udp_port", 1, 65535), false)
+      form.append(I18n.t("settings.sinks.frame_host"), entry("sinks.xsoverlay.frame_host"), false)
       inner.append(form, false)
+      inner.append(UIng::Label.new(I18n.t("settings.sinks.frame_note")), false)
 
       group.child = inner
       box.append(group, false)
@@ -920,6 +929,9 @@ module Runtime
       set_choice("sinks.xsoverlay.transport", TRANSPORTS, xsoverlay.transport.to_s.downcase)
       set_spin("sinks.xsoverlay.websocket_port", xsoverlay.websocket_port)
       set_spin("sinks.xsoverlay.udp_port", xsoverlay.udp_port)
+      set_choice("sinks.xsoverlay.destination", DESTINATIONS, xsoverlay.destination.to_s.downcase)
+      set_text("sinks.xsoverlay.host", xsoverlay.host)
+      set_text("sinks.xsoverlay.frame_host", xsoverlay.frame_host)
 
       defaults = @draft.defaults
       set_choice("defaults.timeout_mode", TIMEOUT_MODES, defaults.timeout_mode.to_s.downcase)
@@ -1336,6 +1348,9 @@ module Runtime
         "transport"      => selected_value("sinks.xsoverlay.transport", TRANSPORTS),
         "websocket_port" => spin_value("sinks.xsoverlay.websocket_port"),
         "udp_port"       => spin_value("sinks.xsoverlay.udp_port"),
+        "destination"    => selected_value("sinks.xsoverlay.destination", DESTINATIONS),
+        "host"           => trimmed("sinks.xsoverlay.host"),
+        "frame_host"     => trimmed("sinks.xsoverlay.frame_host"),
       }.to_json)
 
       defaults = root.defaults

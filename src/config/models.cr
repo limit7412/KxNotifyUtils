@@ -459,7 +459,8 @@ module Config
       }
       root.sinks = {
         "xsoverlay" => JSON.parse(
-          %({"enabled": true, "transport": "websocket", "websocket_port": 42070, "udp_port": 42069})),
+          %({"enabled": true, "transport": "websocket", "websocket_port": 42070, "udp_port": 42069,
+             "destination": "auto", "host": "localhost", "frame_host": "frame.local"})),
       }
       root
     end

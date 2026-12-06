@@ -32,6 +32,27 @@ HMD 内に通知が出れば設定は完了である。
 WebSocket でうまくいかない場合の退避手段として、送信経路を UDP に切り替えられる。
 ただし UDP はレガシー API であり、恒久的な運用先としては勧めない。
 
+### Steam Frame の中の XSOverlay へ送る
+
+XSOverlay を PC ではなく Steam Frame の中で動かしている場合も、PC で出た通知を Frame へ送れる。
+Frame 側には何も入れなくてよい。
+
+既定の設定（送り先が「自動」）のままで、次の 2 つがそろうと Frame へ送る。
+
+- PC の XSOverlay に接続できていない
+- SteamVR の HMD が Steam Frame である
+
+PC と Frame の両方で XSOverlay を動かしていると、通知は PC の XSOverlay へ送られる。
+Frame の XSOverlay に出したいときは、設定ウィンドウの通知先タブで送り先を「Steam Frame の XSOverlay」にする。
+
+Frame に出ない場合は次を確認する。
+
+- PC から `frame.local` の名前を引けること。コマンドプロンプトで `ping frame.local` が応答すれば引けている。引けなければ、通知先タブの「Steam Frame のホスト」に Frame の IP アドレスを書く
+- PC と Frame が同じ LAN にあること
+- 送り先が「自動」のとき、ログに `HMD: ... (Steam Frame: true)` の行が出ていること。`false` なら HMD を Frame と判定できていないので、送り先を「Steam Frame の XSOverlay」にする
+
+Frame へ送る通知の制約は[設定リファレンス](configuration.md#steam-frame-へ送るときの制約)にまとめてある。
+
 ## 4. SteamVR の自動起動を設定する
 
 SteamVR が動いている状態で最初に起動したとき、SteamVR のアプリケーションとして自分自身を登録し、自動起動を有効にする。

@@ -169,6 +169,9 @@ uing の postinstall が libui-ng の静的ライブラリを GitHub から取�
 - **単体 exe のまま通知アクセスが `Allowed` になること**（ここが通らないと中心機能が動かない）
 - テスト通知が XSOverlay に出ること、実際の通知で件名と本文とアイコンが期待どおりであること
 - XSOverlay を落として再起動したときに中継が復帰し、切断中の通知が捨てられること
+- 送信経路を UDP にしたテスト通知が、PC の XSOverlay に出ること
+- 送り先を Steam Frame にしたテスト通知が、Frame の XSOverlay に出ること
+- Steam Frame をつないだとき、ログの `HMD:` の行が `Steam Frame: true` になること（HMD の名前のどの項目に `deckard` が入るかは確かめていない）
 - SteamVR の起動で自動起動し、終了で一緒に終了すること
 - **SteamVR を起動していない状態で手動起動したとき、SteamVR が起動しないこと**（issue #12）
 - SteamVR より先に手動起動した場合でも、60 秒の再試行で登録と終了の連動が働くこと
