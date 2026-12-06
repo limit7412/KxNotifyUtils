@@ -50,6 +50,15 @@ module FrameSources
       @next_battery = Time.instant
     end
 
+    # 障害検知を差し替える。前のものは止め、新しいものを始める。
+    # バッテリーの監視には触らない。作り直すと、知らせ済みの残量をもう一度知らせてしまう。
+    def status=(status : Notify::SourceRepository?) : Nil
+      @status.try(&.stop)
+      @status = status
+      @suppressed_logged = false
+      status.try(&.start)
+    end
+
     # 直近に読んだバッテリーの残量。
     def battery_reading : BatteryReading?
       @battery.try(&.last)

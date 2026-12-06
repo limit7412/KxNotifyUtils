@@ -72,6 +72,25 @@ module Frame
       copy.validate.empty? ? copy : config
     end
 
+    # from の項目 1 つの値を to へ写した新しい設定を返す。知らない項目では to をそのまま返す。
+    #
+    # 設定ファイルへ書くときに使う。ファイルの内容へ、画面で変えた項目だけを載せる。
+    def self.copy(from : Config, to : Config, key : String) : Config
+      copy = Config.from_json(to.to_json)
+      case key
+      when RELAY_ENABLED    then copy.relay.enabled = from.relay.enabled
+      when RELAY_ADVERTISE  then copy.relay.advertise = from.relay.advertise
+      when BATTERY_ENABLED  then copy.battery.enabled = from.battery.enabled
+      when BATTERY_LOW      then copy.battery.low_percent = from.battery.low_percent
+      when BATTERY_CRITICAL then copy.battery.critical_percent = from.battery.critical_percent
+      when SERVICE_STATUS   then copy.service_status.enabled = from.service_status.enabled
+      when AUTO_UPDATE      then copy.update.auto_update = from.update.auto_update
+      when UPDATE_CHANNEL   then copy.update.channel = from.update.channel
+      else                       return to
+      end
+      copy
+    end
+
     # 値を 1 段動かす。段の境目へ揃え、範囲の端では止める。
     private def self.step(value : Int32, direction : Int32, low : Int32, high : Int32) : Int32
       return value if direction == 0 || low > high

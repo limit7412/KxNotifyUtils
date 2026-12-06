@@ -1520,21 +1520,22 @@ module KxNotifyUtils
     end
 
     # ダッシュボードから変えた設定を保存して反映する。
-    private def save_from_dashboard(& : ::Config::Root -> ::Config::Root) : Nil
+    private def save_from_dashboard(&block : ::Config::Root -> ::Config::Root) : Nil
       if @config_handed_over
         # 更新の適用中は、設定ファイルを新しい版へ引き渡してある。ここで書くと新しい版の読む内容と食い違う。
         Log.warn { "更新の適用中のため、ダッシュボードからの設定の変更を見送った" }
         return
       end
 
-      errors = @config.save(yield @config.current)
-      if errors.empty?
+      # 設定ファイルへは、いまのファイルの内容に押された項目だけを載せて書く（Config::Usecase#change）。
+      written = @config.change { |root| block.call(root) }
+      if written
         Log.info { "ダッシュボードから設定を変更した" }
-        # 設定ウィンドウを開いていれば、変わった内容を映す。編集の途中なら、変更があったことだけを知らせる。
-        @settings_window.try(&.notify_external_change)
       else
-        Log.warn { "ダッシュボードからの設定の変更が検証を通らなかった: #{errors.join(" / ")}" }
+        Log.warn { "ダッシュボードから変えた設定を書き出せなかった。動作には反映してある" }
       end
+      # 設定ウィンドウを開いていれば、変わった内容を映す。編集の途中なら、変更があったことだけを知らせる。
+      @settings_window.try(&.notify_external_change)
     end
 
     # ダッシュボードへ出す、いまの状態。

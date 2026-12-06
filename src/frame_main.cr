@@ -126,8 +126,9 @@ module KxNotifyUtilsFrame
         next if changes.empty?
 
         updated = changes.reduce(parts.config) { |current, (key, direction)| Frame::DashboardSettings.apply(current, key, direction) }
+        keys = changes.map(&.first).uniq
         changes.clear
-        guard("設定の変更") { change_config(parts, updated, upstream, pc_connected, recent) }
+        guard("設定の変更") { change_config(parts, updated, keys, upstream, pc_connected, recent) }
       end
       0
     ensure
@@ -151,12 +152,23 @@ module KxNotifyUtilsFrame
     end
 
     # ダッシュボードから変えた設定を書き出し、変わった部分だけを作り直す。
-    private def change_config(parts : Parts, updated : Frame::Config, upstream, pc_connected : -> Bool, recent) : Nil
+    #
+    # 書き出すのは、いまの設定ファイルへ、押された項目だけを載せたものである。
+    # 常駐の持っている設定の全体で置き換えると、起動のあとに手で書き換えた項目を失う。
+    # 手で書き換えたほかの項目は、ファイルには残るが、起動し直すまで動作には表れない。
+    private def change_config(parts : Parts, updated : Frame::Config, keys : Array(String), upstream, pc_connected : -> Bool, recent) : Nil
       previous = parts.config
       return if updated.to_json == previous.to_json
 
-      # 先に書き出す。書けなかったら例外で抜け、動作も変えない。画面と設定ファイルが食い違わないようにする。
-      updated.save(Frame::Paths.config_path)
+      # 先に書き出す。読めない、書けないときは例外で抜け、動作も変えない。画面と設定ファイルが食い違わないようにする。
+      # 読めない設定ファイルは、利用者が直している途中かもしれないので上書きしない。
+      disk = Frame::Config.load(Frame::Paths.config_path)
+      merged = keys.reduce(disk) { |current, key| Frame::DashboardSettings.copy(updated, current, key) }
+      unless merged.validate.empty?
+        Log.warn { "設定ファイルの内容と合わないため、ダッシュボードからの変更を見送った: #{merged.validate.join(" / ")}" }
+        return
+      end
+      merged.save(Frame::Paths.config_path)
       Log.info { "ダッシュボードから設定を変更した" }
       parts.config = updated
 
@@ -177,10 +189,7 @@ module KxNotifyUtilsFrame
         parts.sources.try(&.battery=(build_battery(updated)))
       end
       if previous.service_status.enabled != updated.service_status.enabled
-        parts.sources.try(&.stop)
-        sources = build_sources(updated, upstream, pc_connected, recent)
-        parts.sources = sources
-        sources.start
+        parts.sources.try(&.status=(build_status(updated)))
       end
     end
 
@@ -229,20 +238,24 @@ module KxNotifyUtilsFrame
         FrameSources::SysfsBatteryReader.new, config.battery.low_percent, config.battery.critical_percent)
     end
 
+    private def build_status(config) : ServiceStatus::Repository?
+      return nil unless config.service_status.enabled
+
+      ServiceStatus::Repository.new(
+        ServiceStatus::HttpFeedClient.new("KxNotifyUtils/#{VERSION}"),
+        ServiceStatus::Settings.new,
+        ServiceStatus::Texts.new(
+          degraded: KxNotifyUtilsFrame.t("notify.service_status.degraded"),
+          major_outage: KxNotifyUtilsFrame.t("notify.service_status.major_outage"),
+          recovered: KxNotifyUtilsFrame.t("notify.service_status.recovered"),
+        ),
+      )
+    end
+
     # Frame 版が自分で出す通知元を組み立てる。
     private def build_sources(config, upstream, pc_connected : -> Bool, recent) : FrameSources::Runner
       battery = build_battery(config)
-      status = if config.service_status.enabled
-                 ServiceStatus::Repository.new(
-                   ServiceStatus::HttpFeedClient.new("KxNotifyUtils/#{VERSION}"),
-                   ServiceStatus::Settings.new,
-                   ServiceStatus::Texts.new(
-                     degraded: KxNotifyUtilsFrame.t("notify.service_status.degraded"),
-                     major_outage: KxNotifyUtilsFrame.t("notify.service_status.major_outage"),
-                     recovered: KxNotifyUtilsFrame.t("notify.service_status.recovered"),
-                   ),
-                 )
-               end
+      status = build_status(config)
       FrameSources::Runner.new(
         upstream, battery, status,
         ->(key : String, vars : Hash(String, String)) { KxNotifyUtilsFrame.t(key, vars) },

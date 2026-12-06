@@ -48,6 +48,7 @@ private class PointerOverlay < Dashboard::OverlayRepository
   getter frames = 0
   getter pointer = [] of {Int32, Int32}
   getter pending = [] of Dashboard::Click
+  property? accept_raw : Bool = true
 
   def open : Bool
     @opened = true
@@ -65,8 +66,8 @@ private class PointerOverlay < Dashboard::OverlayRepository
   end
 
   def set_raw(handle : UInt64, pixels : Bytes, width : Int32, height : Int32) : Bool
-    @frames += 1
-    true
+    @frames += 1 if accept_raw?
+    accept_raw?
   end
 
   def set_thumbnail(pixels : Bytes, width : Int32, height : Int32) : Bool
@@ -246,6 +247,34 @@ describe Dashboard::Usecase do
     overlay.frames.should eq 1
   end
 
+  it "画面を渡せなかった間は、出たままの画面の押せる場所で判定する" do
+    overlay = PointerOverlay.new
+    changes = [] of {String, Int32}
+    usecase = Dashboard::Usecase.new(overlay, settings_view, "KxNotifyUtils",
+      -> { Dashboard::SettingsSpecCanvas.new.as(Dashboard::Canvas?) }, -> { settings_snapshot },
+      change: ->(key : String, direction : Int32) { changes << {key, direction}; nil })
+    now = Time.instant
+    usecase.tick(now)
+
+    # 設定のページへ移ろうとしたが、画面を渡せなかった。SteamVR には状態のページが出たままである。
+    overlay.accept_raw = false
+    status = settings_view.render(Dashboard::SettingsSpecCanvas.new, settings_snapshot)
+    overlay.pending << center(hit_for(status, Dashboard::View::ACTION_OPEN_SETTINGS))
+    usecase.tick(now + 100.milliseconds)
+
+    page = settings_view.render(Dashboard::SettingsSpecCanvas.new, settings_snapshot, Dashboard::Page::Settings)
+    overlay.pending << center(hit_for(page, "set:a.toggle:0"))
+    usecase.tick(now + 200.milliseconds)
+    changes.should be_empty
+
+    # 渡せるようになったら、設定のページの場所で判定する。
+    overlay.accept_raw = true
+    usecase.tick(now + 2.seconds)
+    overlay.pending << center(hit_for(page, "set:a.toggle:0"))
+    usecase.tick(now + 2100.milliseconds)
+    changes.should eq [{"a.toggle", 0}]
+  end
+
   it "形の合わない名前は無視する" do
     changes = [] of {String, Int32}
     usecase = Dashboard::Usecase.new(PointerOverlay.new, settings_view, "KxNotifyUtils",
@@ -406,6 +435,21 @@ describe Frame::DashboardSettings do
     config = Frame::Config.new
     Frame::DashboardSettings.apply(config, "relay.token", 1).should be config
     Frame::DashboardSettings.apply(config, "dashboard.enabled", 0).should be config
+  end
+
+  it "項目 1 つの値だけを、別の設定へ写す" do
+    changed = Frame::Config.new
+    changed.battery.low_percent = 30
+    changed.relay.enabled = false
+    disk = Frame::Config.new
+    disk.relay.port = 50000
+
+    merged = Frame::DashboardSettings.copy(changed, disk, "battery.low_percent")
+    merged.battery.low_percent.should eq 30
+    merged.relay.port.should eq 50000
+    merged.relay.enabled.should be_true
+    disk.battery.low_percent.should eq 20
+    Frame::DashboardSettings.copy(changed, disk, "relay.token").should be disk
   end
 
   it "どの操作のあとも、検証を通る設定を返す" do

@@ -176,8 +176,11 @@ module Dashboard
         return
       end
 
-      @hits = @view.render(canvas, snapshot, @page)
+      hits = @view.render(canvas, snapshot, @page)
       if @repository.set_raw(handle, canvas.rgba, canvas.width, canvas.height)
+        # 押せる場所は、画面を渡せたときだけ差し替える。
+        # 渡せなかった間は前の画面が出たままなので、押された位置もその画面の場所と突き合わせる。
+        @hits = hits
         @drawn = snapshot
         @drawn_page = @page
       end
