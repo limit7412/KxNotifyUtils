@@ -22,6 +22,20 @@ module Dashboard
     OK         = Color.hex(0x4cc38a)
     WARN       = Color.hex(0xe5b454)
     NG         = Color.hex(0xef6b6b)
+    # 押せる部品の地。
+    BUTTON = Color.hex(0x2a2f39)
+
+    # 色の使い方と部品の形は、KxFrameControllerManager のダッシュボードに合わせてある。
+    # SteamVR のダッシュボードでは 2 つのタブが隣に並ぶので、同じ作者の道具だと分かるようにする。
+    # 値を変えるときは、向こうの src/dashboard/view.cr と合わせる。
+    #
+    # 情報をまとめる枠の角の丸み。
+    PANEL_RADIUS = 14.0
+    # ボタンなど、押せる部品の角の丸みと、縁の線の太さ。
+    CONTROL_RADIUS = 10.0
+    CONTROL_BORDER =  2.0
+    # タブの角の丸み。
+    TAB_RADIUS = 12.0
 
     MARGIN       = 24.0
     TITLE_SIZE   = 26.0
@@ -91,7 +105,6 @@ module Dashboard
         right -= HEADER_BUTTON_W + 16.0
       end
       canvas.text(right, 44.0, t("dashboard.version", {"version" => snapshot.version}), SMALL_SIZE, MUTED, align: Align::Right)
-      canvas.line(MARGIN, 68.0, WIDTH - MARGIN, 68.0, LINE)
     end
 
     # 札を横に並べ、幅を等分する。
@@ -106,7 +119,7 @@ module Dashboard
     end
 
     private def card(canvas : Canvas, x : Float64, width : Float64, card : Card) : Nil
-      canvas.fill_rect(x, CARD_TOP, width, CARD_H, PANEL, radius: 10.0)
+      canvas.fill_rect(x, CARD_TOP, width, CARD_H, PANEL, radius: PANEL_RADIUS)
       canvas.text(x + 18.0, CARD_TOP + 28.0, fit(canvas, card.title, SMALL_SIZE, width - 36.0)[0], SMALL_SIZE, MUTED)
       canvas.fill_rect(x + 18.0, CARD_TOP + 56.0, 12.0, 12.0, color(card.tone), radius: 6.0)
       text, size = fit(canvas, card.value, BODY_SIZE, width - 36.0 - 22.0)
@@ -121,7 +134,7 @@ module Dashboard
 
       top = RECENT_TOP + 28.0
       if snapshot.rows.empty?
-        canvas.fill_rect(MARGIN, top, WIDTH - MARGIN * 2, ROW_H, PANEL, radius: 10.0)
+        canvas.fill_rect(MARGIN, top, WIDTH - MARGIN * 2, ROW_H, PANEL, radius: PANEL_RADIUS)
         canvas.text(MARGIN + 18.0, top + ROW_H / 2, t("dashboard.recent.empty"), BODY_SIZE, MUTED)
         return
       end
@@ -134,7 +147,7 @@ module Dashboard
 
       rows.each_with_index do |row, index|
         y = top + index * (ROW_H + ROW_GAP)
-        canvas.fill_rect(MARGIN, y, WIDTH - MARGIN * 2, ROW_H, PANEL, radius: 10.0)
+        canvas.fill_rect(MARGIN, y, WIDTH - MARGIN * 2, ROW_H, PANEL, radius: PANEL_RADIUS)
         canvas.text(MARGIN + 18.0, y + ROW_H / 2, row.at.to_s("%H:%M"), BODY_SIZE, MUTED)
         label, label_size = labels[index]
         canvas.text(MARGIN + 100.0, y + ROW_H / 2, label, label_size, color(row.label_tone))
