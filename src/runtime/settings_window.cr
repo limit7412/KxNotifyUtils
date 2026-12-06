@@ -91,6 +91,8 @@ module Runtime
     property on_open_notification_settings : Proc(Nil) = -> { }
     # 情報タブの取得・適用のボタンを押したとき（issue #10 第 2 段階）。
     property on_request_update_action : Proc(Nil) = -> { }
+    # 通知先タブの「Steam Frame にインストール…」を押したとき。トレイメニューの同じ項目と同じ画面を開く。
+    property on_open_frame_install : Proc(Nil) = -> { }
 
     def initialize(
       @config : ::Config::Usecase,
@@ -645,10 +647,20 @@ module Runtime
       form.append(I18n.t("settings.sinks.frame_token"), entry("sinks.xsoverlay.frame_token"), false)
       inner.append(form, false)
       inner.append(UIng::Label.new(I18n.t("settings.sinks.frame_note")), false)
+      inner.append(build_frame_install_row, false)
 
       group.child = inner
       box.append(group, false)
       box
+    end
+
+    # Frame 版を入れる画面への入口。手順はこのウィンドウに持たせず、専用のウィンドウを開くだけにする。
+    # 押した時点で Frame へ変更が入る操作であり、保存を押すまで何も起きないこの画面の欄とは扱いが違う。
+    private def build_frame_install_row : UIng::Box
+      row = UIng::Box.new(:horizontal, padded: true)
+      row.append(button(I18n.t("tray.menu.frame_install")) { @on_open_frame_install.call }, false)
+      row.append(UIng::Label.new(I18n.t("settings.sinks.frame_install_note")), false)
+      row
     end
 
     private def build_defaults_tab : UIng::Box

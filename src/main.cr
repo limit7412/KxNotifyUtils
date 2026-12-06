@@ -634,6 +634,7 @@ module KxNotifyUtils
       window.on_request_steamvr_unregister = -> { unregister_steamvr }
       window.on_open_notification_settings = -> { open_notification_settings }
       window.on_request_update_action = -> { request_update_action }
+      window.on_open_frame_install = -> { @frame_install_window.try(&.open) }
       window
     end
 
