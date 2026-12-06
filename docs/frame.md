@@ -1,0 +1,137 @@
+# Frame 版
+
+Frame 版は、Steam Frame（aarch64 の SteamOS）の中で常駐する KxNotifyUtils である。
+Windows 版とは別の実行ファイルで、名前は `kx-notify-utils` である。
+
+今の Frame 版が持つ機能は中継だけである。
+PC の Windows 版から届いた通知を、Frame の中で動く XSOverlay へ WebSocket で渡す。
+Frame 自身の通知元（バッテリーなど）と SteamVR のダッシュボードはまだ無い。
+
+Frame の XSOverlay へは、Frame 版を入れなくても UDP で通知を送れる（[セットアップ手順](setup.md#steam-frame-の中の-xsoverlay-へ送る)）。
+Frame 版を入れると、次の点が変わる。
+
+| | Frame 版なし（UDP） | Frame 版あり（中継） |
+| --- | --- | --- |
+| 届いたかどうか | PC からは分からない | Frame の XSOverlay が動いている間だけ中継で送る。止まれば UDP に戻る |
+| アプリのアイコン | 既定のアイコンに変わる | そのまま出る |
+| Frame の探し方 | `frame.local` の名前を引く | Frame 版が LAN に名乗り、PC 版が探す |
+| XSOverlay の API | 旧式の UDP | 現行の WebSocket |
+
+## 入れる
+
+Frame のデスクトップモードで Konsole を開くか、ssh で入り、次を実行する。
+
+```
+curl -fsSL https://raw.githubusercontent.com/limit7412/KxNotifyUtils/master/packaging/get.sh | bash
+```
+
+`get.sh` は GitHub Releases から配布用の tar.gz を取り、実行ファイルを `~/.local/bin/kx-notify-utils` へ置いて、systemd のユーザーユニットを登録して起動する。
+sudo は使わず、ホームの外へは何も書かない。
+既に入っていれば置き換えて起動し直すので、更新にもそのまま使える。
+
+終わると共有トークンが表示される。
+PC 版の設定ウィンドウを開き、通知先タブの「Frame 版の共有トークン」にこの値を入れて保存する。
+トークンを入れるまで、PC 版は中継を使わず UDP で送る。
+
+オプションは `bash` の後ろへ `-s --` を挟んで渡す。
+
+```
+... | bash -s -- --prerelease         プレリリースも含めて最も新しい版を入れる
+... | bash -s -- --version 0.1.0      版を指定して入れる
+... | bash -s -- --token <トークン>   共有トークンを指定して入れる
+```
+
+## コマンド
+
+| コマンド | すること |
+| --- | --- |
+| `kx-notify-utils status` | 版、ユニットの状態、中継のポート、XSOverlay へ接続できるかを表示する |
+| `kx-notify-utils token` | 共有トークンを表示する |
+| `kx-notify-utils token --reset` | 共有トークンを作り直して常駐を起動し直す。PC 版の設定も書き換える必要がある |
+| `kx-notify-utils update` | 新しい版があれば置き換えて常駐を起動し直す |
+| `kx-notify-utils uninstall` | ユニットを止めて消す。実行ファイルと設定ファイルは残す |
+| `kx-notify-utils version` | 版を表示する |
+
+`run` は常駐の本体で、systemd のユニットが呼ぶ。
+
+## 中継の動き
+
+Frame の XSOverlay は、WebSocket を Frame 自身（127.0.0.1）からしか受け付けない。
+Frame 版は LAN 向けに別のポート（既定は 42071）を開き、PC 版から届いたメッセージを XSOverlay の 42070 番へ渡す。
+
+LAN へ開くポートなので、受け付ける相手と内容を次のように絞っている。
+
+- 接続のときに共有トークンを確かめる。合わない接続は 401 で断る。
+- 渡すのは通知の送信（`SendNotification`）と XSOverlay の情報の問い合わせ（`RequestPlatformInformation`）だけである。XSOverlay の API にはレイアウトの切り替えやメディアの操作もあるが、それらは捨てる。
+- 同時に受け付ける接続は 4 本までである。
+
+XSOverlay へ接続できていない間は、PC 版からの接続を 503 で断る。
+接続を受けたまま通知を捨てると、PC 版の通知履歴に「送信済み」と出てしまうためである。
+断られた PC 版は中継を使えないものとして扱い、UDP で送る。
+
+共有トークンは通信を暗号化しない。
+同じ LAN にいて通信を読める相手にはトークンが見える。
+防げるのは、LAN の他の機器がトークンを知らずに通知を出すことまでである。
+
+## PC 版からの探し方
+
+Frame 版は mDNS で `_kxnotifyutils._tcp.local` のサービスを名乗り、PC 版はこれを問い合わせて Frame の IP アドレスとポートを得る。
+IP アドレスを設定に書く必要は無く、ルーターの割り当てが変わっても追従する。
+
+mDNS で見つからないときは、PC 版の設定の `frame_host`（既定は `frame.local`）と `frame_relay_port` へ接続する。
+Frame 版が 5353 番を開けなかったとき（他のプログラムが共有を許さずに使っているとき）は名乗らずに中継だけを動かすので、この経路が使われる。
+
+## 更新
+
+systemd のタイマーが 6 時間ごとに `kx-notify-utils update --auto` を呼ぶ。
+新しい版があれば、ダウンロードして SHA-256 を確かめ、実行ファイルを置き換えて常駐を起動し直す。
+止めるには設定ファイルの `update.auto_update` を `false` にする。
+
+Windows 版の更新と違い、起動に失敗したときに前の版へ戻す仕組みは無い。
+新しい版が起動しなくなったときは、`get.sh` に `--version` を付けて動く版を入れ直す。
+
+## 設定ファイル
+
+`~/.config/KxNotifyUtils/frame.json` に置く。初回の `install` が作る。
+
+```json
+{
+  "relay": {
+    "enabled": true,
+    "port": 42071,
+    "token": "（install が作る）",
+    "advertise": true
+  },
+  "xsoverlay": {
+    "websocket_port": 42070
+  },
+  "update": {
+    "auto_update": true,
+    "channel": "stable"
+  },
+  "log_level": "info"
+}
+```
+
+- **relay.enabled**：中継を動かすかどうか。
+- **relay.port**：PC 版から接続を受けるポート。変えたときは PC 版の `frame_relay_port` も合わせる。mDNS で見つかる構成では PC 版が自動で追従する。
+- **relay.token**：共有トークン。英数字と `_` と `-` の 16〜128 文字である。空のままでは常駐が起動しない。
+- **relay.advertise**：mDNS で名乗るかどうか。
+- **xsoverlay.websocket_port**：Frame の XSOverlay の WebSocket API のポート。
+- **update.auto_update**：タイマーからの更新を行うかどうか。
+- **update.channel**：`stable` は正式リリースだけを、`test` はプレリリースも取る。
+- **log_level**：`debug`、`info`、`warn`、`error` のいずれか。
+
+設定ファイルを書き換えたら `systemctl --user restart kx-notify-utils.service` で反映する。
+トークンが入っているので、ファイルは所有者だけが読める権限（0600）で書く。
+
+ログは `~/.local/state/KxNotifyUtils/logs/` に日ごとに残る。
+`journalctl --user -u kx-notify-utils.service` でも読める。
+
+## 消す
+
+```
+~/.local/bin/kx-notify-utils uninstall
+rm ~/.local/bin/kx-notify-utils
+rm -r ~/.config/KxNotifyUtils ~/.local/state/KxNotifyUtils
+```

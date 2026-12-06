@@ -29,6 +29,12 @@ module XSOverlay
     property settings : Settings
     getter? connected : Bool = false
 
+    # 相手から届いたテキスト、接続、切断を受け取る。
+    # Frame の中継が、XSOverlay の応答を PC へ返し、切断に合わせて PC との接続を閉じるために使う。
+    property on_text : Proc(String, Nil)? = nil
+    property on_connected : Proc(Nil)? = nil
+    property on_disconnected : Proc(Nil)? = nil
+
     def initialize(@settings : Settings)
       @socket = nil.as(HTTP::WebSocket?)
       @stopping = false
@@ -41,6 +47,11 @@ module XSOverlay
 
     def endpoint : String
       "ws://#{url_host}:#{@settings.websocket_port}/?client=#{URI.encode_path_segment(CLIENT_NAME)}"
+    end
+
+    # ログに書く相手の名前。
+    def peer_name : String
+      "XSOverlay"
     end
 
     # URL に書くホスト。IPv6 のリテラルは角括弧で囲まないと、ポートの区切りと見分けられない。
@@ -63,11 +74,15 @@ module XSOverlay
     end
 
     def send_message(message : Notify::Message) : Bool
+      send_raw(Envelope.for(NotificationObject.from_message(message)).to_json)
+    end
+
+    # 組み立て済みのエンベロープをそのまま送る。Frame の中継が、PC から受けたものを渡すために使う。
+    def send_raw(text : String) : Bool
       socket = @socket
       return false unless @connected && socket
 
-      envelope = Envelope.for(NotificationObject.from_message(message))
-      socket.send(envelope.to_json)
+      socket.send(text)
       true
     rescue ex
       Log.warn(exception: ex) { "WebSocket への送信に失敗した" }
@@ -80,8 +95,11 @@ module XSOverlay
       until @stopping
         connected_at = nil.as(Time::Span?)
 
+        was_connected = false
         begin
-          socket = HTTP::WebSocket.new(URI.parse(endpoint))
+          # 接続先は毎回決め直す。Frame の中継は、つなぐたびに mDNS で探し直す。
+          uri = URI.parse(endpoint)
+          socket = HTTP::WebSocket.new(uri)
 
           # 接続を張っている間に停止を頼まれていることがある。
           # そのときの @socket はまだ nil で stop が閉じられないため、ここで閉じて抜ける。
@@ -92,18 +110,23 @@ module XSOverlay
 
           @socket = socket
           @connected = true
+          was_connected = true
           connected_at = Time.monotonic
-          Log.info { "XSOverlay へ接続した: #{endpoint}" }
+          # クエリは書かない。Frame の中継ではトークンが入っている。
+          Log.info { "#{peer_name} へ接続した: #{uri.host}:#{uri.port}" }
 
+          socket.on_message { |text| @on_text.try(&.call(text)) }
           socket.on_close do |_code, _reason|
             @connected = false
           end
+          @on_connected.try(&.call)
           socket.run
         rescue ex
-          Log.debug { "XSOverlay へ接続できない: #{ex.message}" }
+          Log.debug { "#{peer_name} へ接続できない: #{ex.message}" }
         ensure
           @connected = false
           @socket = nil
+          @on_disconnected.try(&.call) if was_connected
         end
 
         break if @stopping
@@ -114,7 +137,13 @@ module XSOverlay
           @backoff = BACKOFF_MIN
         end
 
-        Log.info { "XSOverlay との接続が切れた。#{@backoff.total_seconds.to_i} 秒後に再接続する" }
+        # 一度もつながらなかった試行は debug に留める。
+        # Frame の中継は Frame の電源が入っていない間ずっとつながらず、info では毎回の試行がログを埋める。
+        if was_connected
+          Log.info { "#{peer_name} との接続が切れた。#{@backoff.total_seconds.to_i} 秒後に再接続する" }
+        else
+          Log.debug { "#{peer_name} へ #{@backoff.total_seconds.to_i} 秒後に接続し直す" }
+        end
         sleep @backoff
         @backoff = {@backoff * 2, BACKOFF_MAX}.min
       end

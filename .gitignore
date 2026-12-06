@@ -28,3 +28,9 @@ res/*.res
 /status-server/backend/lib/
 /status-server/infra/bin/
 node_modules/
+
+# Frame 版（scripts/build-frame.sh、scripts/package-frame.sh）の成果物
+/build/
+/kx-notify-utils
+/kx-notify-utils-linux-aarch64
+/KxNotifyUtils-*.tar.gz

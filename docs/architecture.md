@@ -23,6 +23,7 @@ WinRT への依存を C++/WinRT のライブラリに閉じ込めることで、
 ```
 src/
   main.cr                          composition root（build_sources / build_sinks / 依存注入）
+  frame_main.cr                    Frame 版（aarch64 の Linux 向け）の composition root とコマンド
   notify/                          中立ドメイン（他コンテキストに依存しない）
     models.cr                        Incoming、Message、Icon、DisplayHints
     history.cr                       中継した通知の直近の履歴（メモリにだけ持つ）
@@ -57,14 +58,27 @@ src/
     models.cr                        通知オブジェクトとエンベロープ、sinks.xsoverlay の設定
     websocket_repository.cr          WebSocket 送信
     udp_repository.cr                UDP 送信（レガシー）
-    routing_repository.cr            PC と Steam Frame のどちらへ送るかの判断
+    relay_repository.cr              Frame 版の中継への WebSocket 送信
+    routing_repository.cr            PC と Steam Frame のどちらへ、どの経路で送るかの判断
+  frame_relay/                     Frame 版の中継（PC 版と Frame 版の両方が使う）
+    models.cr                        共有トークン、通すコマンドの絞り込み、接続直後の挨拶
+    server.cr                        PC 版から受けて XSOverlay へ渡す WebSocket サーバ（Frame 版）
+    discovery.cr                     mDNS で名乗る側（Frame 版）と探す側（PC 版）
+  frame/                           Frame 版の実行環境
+    paths.cr                         設定、ログ、ユニットの置き場所（XDG）
+    config.cr                        frame.json の型と読み書き
+    cli.cr                           コマンドラインの解釈
+    systemd.cr                       ユーザーユニットの書き出しと登録
+    updater.cr                       実行ファイルの置き換えによる更新
+  mdns/
+    packet.cr                        mDNS のパケットの組み立てと解析
   sleep/                           睡眠時の停止
     models.cr                        止めている理由
     repository.cr                    外部アプリから睡眠の状態を読む Signal の抽象
     usecase.cr                       入力を合わせて睡眠中かを決める SleepGate 実装
   oyasumivr/                       OyasumiVR 連携
     models.cr                        OSCQuery の HOST_INFO とノードに対応する型、連携の状態
-    mdns.cr                          mDNS の問い合わせの組み立てと応答の解析
+    mdns.cr                          OSCQuery のサービスを探すための mDNS の問い合わせと応答
     repository.cr                    サーバの発見と睡眠モードの読み取りを行う Signal 実装
   steamvr/                         SteamVR 連携
     ffi.cr                           openvr_api の lib 宣言と FnTable
@@ -88,6 +102,11 @@ src/
   error/
     usecase.cr                       例外のログ記録とトレイ通知
 ```
+
+Frame 版は入口が別（`src/frame_main.cr`）で、Windows 版と同じソースツリーから必要なファイルだけを require する。
+`flag?(:windows)` で 1 つの入口を分岐させていないのは、Windows 版の composition root がトレイ、設定ウィンドウ、WinRT のシムに依存しており、それらを 1 つずつ条件で外すより、Frame 版に要るものだけを並べるほうが依存を追いやすいためである。
+共有しているのは、XSOverlay への WebSocket 送信、更新の確認、ログ、文言の仕組みである。
+ビルドと配布は `scripts/build-frame.sh`、`scripts/verify-frame.sh`、`scripts/package-frame.sh`、`packaging/` が受け持つ。
 
 `src/` の外に、集約サーバー（`status-server/`）がある。
 `service_status` が読む配信 JSON を作って配る側で、本体とは shard もビルドもデプロイも別である。

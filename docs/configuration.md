@@ -75,7 +75,9 @@
       "udp_port": 42069,
       "destination": "auto",
       "host": "localhost",
-      "frame_host": "frame.local"
+      "frame_host": "frame.local",
+      "frame_relay_port": 42071,
+      "frame_token": ""
     }
   },
 
@@ -424,6 +426,8 @@ XSOverlay へ通知を送る。
 - **destination**：送り先の選び方。`auto`、`pc`、`frame` のいずれか。既定は `auto` である。
 - **host**：PC の XSOverlay のホスト。既定は `localhost` である。
 - **frame_host**：Steam Frame のホスト名か IP アドレス。既定は `frame.local` である。
+- **frame_relay_port**：Frame 版の中継のポート。既定は 42071 である。Frame 版を LAN で見つけられなかったときにだけ使う。
+- **frame_token**：Frame 版と共有するトークン。既定は空で、空の間は中継を使わない。
 
 `udp` は WebSocket に問題が出た場合の退避手段として残しており、恒久的な運用先としては勧めない。
 
@@ -446,13 +450,30 @@ HMD が Steam Frame かどうかは、SteamVR から読んだ HMD の名前で�
 SteamVR が動いていない間は判定できず、`auto` は PC へ送る。
 判定に使った名前は、変わるたびにログへ `HMD: ...` の行で残す。
 
+### Steam Frame へ送る 2 つの経路
+
+Frame の XSOverlay は WebSocket を Frame 自身からしか受け付けず、PC から直接届くのは UDP だけである。
+そのため Frame へ送る経路は 2 つある。
+
+- **中継**：Frame に入れた [Frame 版](frame.md)へ WebSocket で送り、Frame 版が XSOverlay へ渡す。
+- **UDP**：Frame の XSOverlay へ直接 UDP で送る。Frame 側には何も要らない。
+
+`frame_token` を設定してあり、Frame 版に接続できている間は中継で送る。
+それ以外は UDP で送る。中継で送ろうとして失敗した通知も、その場で UDP へ送り直す。
+どちらで送っているかは、切り替わるたびにログへ `通知の送り先: Steam Frame（中継）` のように残す。
+
+`transport` と `websocket_port` は PC の XSOverlay にだけ使う。Frame へ送る経路は `transport` の値にかかわらず上の規則で決まる。
+
+Frame 版の場所は mDNS で探す。Frame 版が LAN に名乗っているサービス（`_kxnotifyutils._tcp.local`）を問い合わせ、応答した相手の IP アドレスとポートへ接続する。
+見つからなかったときは `frame_host` と `frame_relay_port` へ接続する。
+`frame_token` が空の間は、探すことも接続することもしない。
+
+`frame_token` は Frame 版の `kx-notify-utils token` が表示する値で、英数字と `_` と `-` の 16〜128 文字である。
+設定ファイルには平文で残る。
+
 ### Steam Frame へ送るときの制約
 
-Frame へは `transport` の値にかかわらず UDP で送る。
-Frame の XSOverlay は WebSocket を Frame 自身からしか受け付けず、PC から届くのは UDP だけである。
-`transport` と `websocket_port` は PC の XSOverlay にだけ使う。
-
-UDP で送ることから、次の制約がある。
+UDP で送る間は、次の制約がある。中継で送る間は 1 つ目と 2 つ目が外れる。
 
 - 届いたかどうかも、Frame の XSOverlay が動いているかどうかも PC からは分からない。通知履歴には「送信済み」と出る。
 - アプリのアイコンは既定のアイコンに変わる。画像を載せると通知が 1 つのパケットに収まらず、分割された断片が 1 つ欠けるだけで通知ごと失われるためである。`warning` などの組み込みアイコンはそのまま出る。

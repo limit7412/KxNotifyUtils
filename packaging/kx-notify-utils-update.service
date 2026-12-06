@@ -1,0 +1,14 @@
+# KxNotifyUtils（Frame 版）の自動更新。
+# kx-notify-utils-update.timer が起動する。`install` が @EXECUTABLE@ を埋めて書き出す。
+#
+# 常駐のユニットとは分けてある。更新は常駐を再起動するため、
+# 常駐の中から行うと、置き換えの途中で自分が止められる。
+
+[Unit]
+Description=KxNotifyUtils automatic update
+
+[Service]
+Type=oneshot
+ExecStart="@EXECUTABLE@" update --auto
+# 取得は数 MB であり、数分で終わる。止まったままにはしない。
+TimeoutStartSec=15min
