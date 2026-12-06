@@ -241,6 +241,7 @@ module KxNotifyUtils
       # タブの描画先。描き直すたびに作り直さず、1 つを使い回す。
       @dashboard_canvas = nil.as(Dashboard::GdiplusCanvas?)
       @dashboard_changes = [] of {String, Int32}
+      @dashboard_tree = nil.as({::Config::Root, JSON::Any}?)
       @stopping = false
     end
 
@@ -1462,7 +1463,7 @@ module KxNotifyUtils
           canvas.try(&.font_family=(font))
           canvas.as(Dashboard::Canvas?)
         end,
-        -> { presenter.snapshot(dashboard_state).copy_with(settings: Dashboard::PcSettings.list(dashboard_settings, translate)) },
+        -> { presenter.snapshot(dashboard_state).copy_with(settings: Dashboard::PcSettings.tabs(dashboard_tree, dashboard_runtime, translate)) },
         -> { Dashboard::GdiplusCanvas.create(Dashboard::Icon::SIZE, Dashboard::Icon::SIZE).as(Dashboard::Canvas?) },
         # 押された変更は溜めておき、画面の 1 拍を抜けてから反映する（step_dashboard）。
         # 設定を反映すると通知先や通知元を作り直すので、描いている途中では行わない。
@@ -1470,17 +1471,28 @@ module KxNotifyUtils
       )
     end
 
-    # ダッシュボードの設定画面に出す、いまの値。
-    private def dashboard_settings : Dashboard::PcSettingsState
+    # ダッシュボードの設定画面が値を読む、設定ファイルと同じ形の JSON。
+    #
+    # 通知元と通知先のセクションは、書かれていないキーに既定値を埋める。
+    # 設定ファイルに無いキーも、画面にはいまの値として出す必要がある。
+    # 設定が差し替わるまで同じものを使い回す。画面の内容は 1 秒ごとに作り直すためである。
+    private def dashboard_tree : JSON::Any
       root = @config.current
-      Dashboard::PcSettingsState.new(
-        relaying: !@relay.paused,
-        sleeping: !@sleep_reason.none?,
-        destination: xsoverlay_settings.destination.to_s.downcase,
-        windows: WinNotification::Settings.from_section(root.source(WinNotification::SOURCE_ID)).enabled,
-        service_status: ServiceStatus::Settings.from_section(root.source(ServiceStatus::SOURCE_ID)).enabled,
-        system_health: SystemHealth::Settings.from_section(root.source(SystemHealth::SOURCE_ID)).enabled,
-      )
+      cached = @dashboard_tree
+      return cached[1] if cached && cached[0].same?(root)
+
+      tree = JSON.parse(root.to_json)
+      sources = tree["sources"].as_h
+      sources[WinNotification::SOURCE_ID] = JSON.parse(WinNotification::Settings.from_section(root.source(WinNotification::SOURCE_ID)).to_json)
+      sources[ServiceStatus::SOURCE_ID] = JSON.parse(ServiceStatus::Settings.from_section(root.source(ServiceStatus::SOURCE_ID)).to_json)
+      sources[SystemHealth::SOURCE_ID] = JSON.parse(SystemHealth::Settings.from_section(root.source(SystemHealth::SOURCE_ID)).to_json)
+      tree["sinks"].as_h[XSOverlay::SINK_ID] = JSON.parse(XSOverlay::Settings.from_section(root.sink(XSOverlay::SINK_ID)).to_json)
+      @dashboard_tree = {root, tree}
+      tree
+    end
+
+    private def dashboard_runtime : Dashboard::PcRuntime
+      Dashboard::PcRuntime.new(relaying: !@relay.paused, sleeping: !@sleep_reason.none?)
     end
 
     # ダッシュボードの設定画面で押された変更を 1 つ反映する。
@@ -1488,21 +1500,17 @@ module KxNotifyUtils
     # 一時停止とおやすみモードは、トレイのメニューと同じ処理へ渡す。設定ファイルには残らない。
     # 残りは設定ファイルへ書き、設定ウィンドウで保存したときと同じ経路で反映する。
     private def change_from_dashboard(key : String, direction : Int32) : Nil
-      state = dashboard_settings
       case key
       when Dashboard::PcSettings::RELAYING
         handle(Runtime::Tray::Command::TogglePause)
       when Dashboard::PcSettings::SLEEPING
-        handle(state.sleeping ? Runtime::Tray::Command::StopSleep : Runtime::Tray::Command::StartSleep)
-      when Dashboard::PcSettings::DESTINATION
-        destination = Dashboard::PcSettings.next_destination(state.destination, direction)
-        save_from_dashboard(&.with_sink_values(XSOverlay::SINK_ID, {"destination" => JSON::Any.new(destination)}))
-      when Dashboard::PcSettings::WINDOWS
-        save_from_dashboard(&.with_source_values(WinNotification::SOURCE_ID, {"enabled" => JSON::Any.new(!state.windows)}))
-      when Dashboard::PcSettings::SERVICE_STATUS
-        save_from_dashboard(&.with_source_values(ServiceStatus::SOURCE_ID, {"enabled" => JSON::Any.new(!state.service_status)}))
-      when Dashboard::PcSettings::SYSTEM_HEALTH
-        save_from_dashboard(&.with_source_values(SystemHealth::SOURCE_ID, {"enabled" => JSON::Any.new(!state.system_health)}))
+        handle(@sleep_reason.none? ? Runtime::Tray::Command::StartSleep : Runtime::Tray::Command::StopSleep)
+      else
+        change = Dashboard::PcSettings.change(dashboard_tree, key, direction)
+        return unless change
+
+        path, value = change
+        save_from_dashboard(&.with_value(path, value))
       end
     end
 

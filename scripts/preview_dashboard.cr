@@ -12,13 +12,14 @@
 #   crystal run scripts/preview_dashboard.cr -- [出力先のディレクトリ]
 #
 # 出力先を省くと tmp/dashboard-preview に書く。ファイル名は <言語>-<版>-<場面>.png である。
-# 設定のページは、場面の名前を settings にして書く。
+# 設定のページは、場面の名前を settings-<タブの名前> にして書く。
 # タブのアイコンは icon.png に書く。
 require "file_utils"
 require "../src/runtime/i18n"
 require "../src/dashboard/frame_presenter"
 require "../src/dashboard/icon"
 require "../src/dashboard/pc_presenter"
+require "../src/config/models"
 require "../src/dashboard/pc_settings"
 require "../src/frame/dashboard_settings"
 require "../src/dashboard/view"
@@ -84,8 +85,12 @@ pc_scenes = {
     recent: Array.new(8) { |index| Dashboard::PcRecent.new(at - index.minutes, "Discord", "通知 #{index + 1}", false) }),
 }
 
-pc_settings_state = Dashboard::PcSettingsState.new(
-  relaying: true, sleeping: false, destination: "auto", windows: true, service_status: true, system_health: false)
+pc_runtime = Dashboard::PcRuntime.new(relaying: true, sleeping: false)
+# 設定画面が値を読む JSON。初期設定に、画面へ出す通知先と通知元のキーを足したものを使う。
+pc_tree = JSON.parse(Config::Root.default.to_json)
+pc_tree["sinks"].as_h["xsoverlay"].as_h["destination"] = JSON::Any.new("auto")
+pc_tree["sinks"].as_h["xsoverlay"].as_h["transport"] = JSON::Any.new("websocket")
+pc_tree["sources"].as_h["system_health"] = JSON.parse(%({"enabled": false, "polling_interval_s": 5}))
 
 translate = ->(key : String, vars : Hash(String, String)) { Runtime::I18n.t(key, vars) }
 view = Dashboard::View.new(translate)
@@ -102,8 +107,8 @@ Runtime::I18n::LOCALES.each_key do |code|
   Runtime::I18n.locale = code
   frame_presenter = Dashboard::FramePresenter.new(translate)
   pc_presenter = Dashboard::PcPresenter.new(translate)
-  frame_settings = Frame::DashboardSettings.list(Frame::Config.new, translate)
-  pc_settings = Dashboard::PcSettings.list(pc_settings_state, translate)
+  frame_settings = Frame::DashboardSettings.tabs(Frame::Config.new, translate)
+  pc_settings = Dashboard::PcSettings.tabs(pc_tree, pc_runtime, translate)
   frame_scenes.each do |name, state|
     snapshot = frame_presenter.snapshot(state).copy_with(settings: frame_settings)
     write.call(snapshot, Dashboard::Page::Status, File.join(output, "#{code}-frame-#{name}.png"))
@@ -112,13 +117,23 @@ Runtime::I18n::LOCALES.each_key do |code|
     snapshot = pc_presenter.snapshot(state).copy_with(settings: pc_settings)
     write.call(snapshot, Dashboard::Page::Status, File.join(output, "#{code}-pc-#{name}.png"))
   end
-  # 設定のページ。状態のページの内容には依らないので、版ごとに 1 枚ずつ描く。
-  write.call(
-    frame_presenter.snapshot(frame_scenes["connected"]).copy_with(settings: frame_settings),
-    Dashboard::Page::Settings, File.join(output, "#{code}-frame-settings.png"))
-  write.call(
-    pc_presenter.snapshot(pc_scenes["connected"]).copy_with(settings: pc_settings),
-    Dashboard::Page::Settings, File.join(output, "#{code}-pc-settings.png"))
+  # 設定のページ。状態のページの内容には依らないので、版とタブごとに 1 枚ずつ描く。
+  frame_snapshot = frame_presenter.snapshot(frame_scenes["connected"]).copy_with(settings: frame_settings)
+  frame_settings.each do |tab|
+    canvas = preview_canvas
+    view.render(canvas, frame_snapshot, Dashboard::Page::Settings, tab.key)
+    path = File.join(output, "#{code}-frame-settings-#{tab.key}.png")
+    abort "#{path} へ書けなかった" unless canvas.write_png(path)
+    puts path
+  end
+  pc_snapshot = pc_presenter.snapshot(pc_scenes["connected"]).copy_with(settings: pc_settings)
+  pc_settings.each do |tab|
+    canvas = preview_canvas
+    view.render(canvas, pc_snapshot, Dashboard::Page::Settings, tab.key)
+    path = File.join(output, "#{code}-pc-settings-#{tab.key}.png")
+    abort "#{path} へ書けなかった" unless canvas.write_png(path)
+    puts path
+  end
 end
 
 # タブのアイコン。言語に依らない。

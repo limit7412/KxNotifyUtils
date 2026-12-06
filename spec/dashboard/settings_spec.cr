@@ -1,5 +1,6 @@
 require "../spec_helper"
 require "../../src/dashboard/frame_presenter"
+require "../../src/config/models"
 require "../../src/dashboard/pc_settings"
 require "../../src/dashboard/shared_openvr_overlay"
 require "../../src/dashboard/usecase"
@@ -110,8 +111,26 @@ private def sample_settings
   ]
 end
 
-private def settings_snapshot(settings = sample_settings)
-  Dashboard::Snapshot.new(version: "1.2.3", cards: [] of Dashboard::Card, note: "", rows: [] of Dashboard::Row, settings: settings)
+# 項目を 1 つのタブへ入れる。項目が無ければタブも無しにする。
+private def one_tab(settings : Array(Dashboard::Setting)) : Array(Dashboard::SettingsTab)
+  return [] of Dashboard::SettingsTab if settings.empty?
+  [Dashboard::SettingsTab.new("first", "最初", settings)]
+end
+
+private def settings_snapshot(settings = sample_settings, tabs : Array(Dashboard::SettingsTab)? = nil)
+  Dashboard::Snapshot.new(
+    version: "1.2.3", cards: [] of Dashboard::Card, note: "", rows: [] of Dashboard::Row,
+    settings: tabs || one_tab(settings))
+end
+
+private def two_tabs
+  [
+    Dashboard::SettingsTab.new("first", "最初", sample_settings),
+    Dashboard::SettingsTab.new("second", "次", [
+      Dashboard::Setting.new("", "まとまり", Dashboard::SettingKind::Heading, ""),
+      Dashboard::Setting.new("b.toggle", "別の切り替え", Dashboard::SettingKind::Toggle, "オフ", false),
+    ]),
+  ]
 end
 
 # 押せる場所の中央。
@@ -148,6 +167,7 @@ describe Dashboard::View do
 
     hits.map(&.action).should eq [
       Dashboard::View::ACTION_CLOSE_SETTINGS,
+      "tab:first",
       "set:a.toggle:0",
       "set:a.number:-1", "set:a.number:1",
       "set:a.choice:-1", "set:a.choice:1",
@@ -155,6 +175,22 @@ describe Dashboard::View do
     canvas.texts.should contain "切り替え"
     canvas.texts.should contain "20%"
     canvas.texts.should contain "安定版"
+  end
+
+  it "タブを並べ、選んだタブの項目だけを出す。見出しは押せない" do
+    canvas = Dashboard::SettingsSpecCanvas.new
+    hits = settings_view.render(canvas, settings_snapshot(tabs: two_tabs), Dashboard::Page::Settings, "second")
+
+    hits.map(&.action).should eq [Dashboard::View::ACTION_CLOSE_SETTINGS, "tab:first", "tab:second", "set:b.toggle:0"]
+    canvas.texts.should contain "最初"
+    canvas.texts.should contain "まとまり"
+    canvas.texts.should contain "別の切り替え"
+    canvas.texts.should_not contain "切り替え"
+  end
+
+  it "知らない名前のタブを頼まれたら、先頭のタブを出す" do
+    hits = settings_view.render(Dashboard::SettingsSpecCanvas.new, settings_snapshot(tabs: two_tabs), Dashboard::Page::Settings, "missing")
+    hits.map(&.action).should contain "set:a.toggle:0"
   end
 
   it "押せる場所は画面の中に収まり、互いに重ならない" do
@@ -228,6 +264,23 @@ describe Dashboard::Usecase do
     # 変更の反映は拍を抜けたあとに行われる。1 秒の間隔を待たずに、次の拍で描き直す。
     settings = [Dashboard::Setting.new("a.number", "数値", Dashboard::SettingKind::Stepper, "25%")]
     usecase.tick(now + 2200.milliseconds)
+    overlay.frames.should eq frames + 1
+  end
+
+  it "タブを押すと、そのタブへ移って描き直す" do
+    overlay = PointerOverlay.new
+    usecase = Dashboard::Usecase.new(overlay, settings_view, "KxNotifyUtils",
+      -> { Dashboard::SettingsSpecCanvas.new.as(Dashboard::Canvas?) }, -> { settings_snapshot(tabs: two_tabs) })
+    now = Time.instant
+    usecase.tick(now)
+    usecase.act(Dashboard::View::ACTION_OPEN_SETTINGS)
+    usecase.tick(now + 2.seconds)
+    frames = overlay.frames
+
+    page = settings_view.render(Dashboard::SettingsSpecCanvas.new, settings_snapshot(tabs: two_tabs), Dashboard::Page::Settings)
+    overlay.pending << center(hit_for(page, "tab:second"))
+    usecase.tick(now + 2100.milliseconds)
+    usecase.tab.should eq "second"
     overlay.frames.should eq frames + 1
   end
 
@@ -367,30 +420,41 @@ end
 describe Frame::DashboardSettings do
   before_each { Runtime::I18n.locale = "ja" }
 
-  it "いまの値を、画面に並べる項目にする" do
+  it "いまの値を、PC 版の設定ウィンドウと同じ名前のタブへ並べる" do
     config = Frame::Config.new
     config.battery.low_percent = 25
     config.update.channel = "test"
     config.service_status.enabled = false
-    settings = Frame::DashboardSettings.list(config, settings_translate)
+    tabs = Frame::DashboardSettings.tabs(config, settings_translate)
 
-    settings.map(&.key).should eq [
-      "relay.enabled", "relay.advertise", "battery.enabled", "battery.low_percent",
-      "battery.critical_percent", "service_status.enabled", "update.auto_update", "update.channel",
+    tabs.map(&.label).should eq ["全般", "監視対象", "PC 版からの中継"]
+    tabs[0].settings.map(&.label).should eq ["更新の確認", "自動で更新する", "更新を追うチャンネル"]
+    tabs[1].settings.map(&.key).should eq [
+      "", "battery.enabled", "battery.low_percent", "battery.critical_percent", "", "service_status.enabled",
     ]
+    settings = tabs.flat_map(&.settings)
     low = settings.find! { |setting| setting.key == "battery.low_percent" }
     low.value.should eq "25%"
     low.kind.stepper?.should be_true
-    settings.find! { |setting| setting.key == "update.channel" }.value.should eq "テスト版"
+    settings.find! { |setting| setting.key == "update.channel" }.value.should eq "test: プレリリースも受け取る"
     status = settings.find! { |setting| setting.key == "service_status.enabled" }
     status.on.should be_false
     status.value.should eq "オフ"
   end
 
-  it "項目は 1 画面に収まる数にする" do
-    settings = Frame::DashboardSettings.list(Frame::Config.new, settings_translate)
-    hits = settings_view.render(Dashboard::SettingsSpecCanvas.new, settings_snapshot(settings), Dashboard::Page::Settings)
-    settings.each { |setting| hits.any?(&.action.starts_with?("set:#{setting.key}:")).should be_true }
+  it "並べる項目は、変え方を知っている項目と一致する" do
+    keys = Frame::DashboardSettings.tabs(Frame::Config.new, settings_translate).flat_map(&.settings).map(&.key).reject(&.empty?)
+    keys.sort.should eq Frame::DashboardSettings::KEYS.sort
+  end
+
+  it "どのタブの項目も 1 画面に収まる" do
+    tabs = Frame::DashboardSettings.tabs(Frame::Config.new, settings_translate)
+    tabs.each do |tab|
+      hits = settings_view.render(Dashboard::SettingsSpecCanvas.new, settings_snapshot(tabs: tabs), Dashboard::Page::Settings, tab.key)
+      tab.settings.reject(&.kind.heading?).each do |setting|
+        hits.any?(&.action.starts_with?("set:#{setting.key}:")).should be_true
+      end
+    end
   end
 
   it "入と切を切り替える。元の設定は書き換えない" do
@@ -454,7 +518,7 @@ describe Frame::DashboardSettings do
 
   it "どの操作のあとも、検証を通る設定を返す" do
     config = Frame::Config.new
-    keys = Frame::DashboardSettings.list(config, settings_translate).map(&.key)
+    keys = Frame::DashboardSettings::KEYS
     200.times do |index|
       config = Frame::DashboardSettings.apply(config, keys[index % keys.size], {-1, 0, 1}[(index // keys.size) % 3])
       config.validate.should be_empty
@@ -462,44 +526,148 @@ describe Frame::DashboardSettings do
   end
 end
 
+# 設定画面が値を読む JSON。初期設定に、通知先と通知元の書かれていないキーを足す。
+private def pc_tree : JSON::Any
+  tree = JSON.parse(Config::Root.default.to_json)
+  sink = tree["sinks"].as_h["xsoverlay"].as_h
+  sink["destination"] = JSON::Any.new("auto")
+  sink["transport"] = JSON::Any.new("websocket")
+  tree["sources"].as_h["system_health"] = JSON.parse(%({"enabled": false, "polling_interval_s": 5}))
+  tree
+end
+
+private def pc_runtime(relaying = true, sleeping = false)
+  Dashboard::PcRuntime.new(relaying: relaying, sleeping: sleeping)
+end
+
+private def pc_change(key : String, direction : Int32, tree = pc_tree)
+  Dashboard::PcSettings.change(tree, key, direction)
+end
+
 describe Dashboard::PcSettings do
   before_each { Runtime::I18n.locale = "ja" }
 
-  it "いまの値を、画面に並べる項目にする" do
-    state = Dashboard::PcSettingsState.new(
-      relaying: true, sleeping: false, destination: "frame", windows: true, service_status: false, system_health: false)
-    settings = Dashboard::PcSettings.list(state, settings_translate)
-
-    settings.map(&.key).should eq [
-      "relay.relaying", "sleep.manual", "sinks.xsoverlay.destination",
-      "sources.windows.enabled", "sources.service_status.enabled", "sources.system_health.enabled",
-    ]
-    settings[0].on.should be_true
-    settings[1].on.should be_false
-    settings[2].value.should eq "Steam Frame"
-    settings[2].kind.choice?.should be_true
+  it "設定ウィンドウと同じ名前のタブを、同じ順に並べる" do
+    tabs = Dashboard::PcSettings.tabs(pc_tree, pc_runtime, settings_translate)
+    tabs.map(&.label).should eq ["全般", "睡眠時の停止", "監視対象", "システムヘルス", "通知先", "既定の通知設定"]
   end
 
-  it "送り先の候補を前後へ移す" do
-    Dashboard::PcSettings.next_destination("auto", 1).should eq "pc"
-    Dashboard::PcSettings.next_destination("auto", -1).should eq "frame"
-    Dashboard::PcSettings.next_destination("frame", 1).should eq "auto"
-    Dashboard::PcSettings.next_destination("unknown", 1).should eq "auto"
+  it "タブの中は、設定ウィンドウと同じ枠と項目の名前で並べる" do
+    tabs = Dashboard::PcSettings.tabs(pc_tree, pc_runtime, settings_translate)
+    tabs[1].settings.map(&.label).should eq [
+      "スケジュール", "決まった時間帯は中継しない", "開始時刻", "終了時刻",
+      "おやすみモード", "おやすみモード", "おやすみモードの長さ (時間)",
+      "OyasumiVR", "OyasumiVR の睡眠モード中は中継しない", "睡眠モードの確認間隔 (秒)",
+    ]
+    tabs[2].settings.map(&.kind.heading?).should eq [true, false, false, true, false, true, false, false]
+  end
+
+  it "いまの値を出す" do
+    tabs = Dashboard::PcSettings.tabs(pc_tree, pc_runtime(relaying: false, sleeping: true), settings_translate)
+    settings = tabs.flat_map(&.settings)
+    find = ->(key : String) { settings.find! { |setting| setting.key == key } }
+
+    find.call("runtime.relaying").on.should be_false
+    find.call("runtime.sleeping").on.should be_true
+    find.call("log_level").value.should eq "info"
+    find.call("update.channel").value.should eq "stable: 安定版だけ受け取る"
+    find.call("sleep.schedule.start").value.should eq "01:00"
+    find.call("sources.windows.polling_interval_ms").value.should eq "500"
+    find.call("sinks.xsoverlay.destination").value.should eq "自動"
+    find.call("defaults.dynamic_timeout").value.should eq "標準 (3 から 15 秒)"
+    find.call("defaults.opacity").value.should eq "0.75"
+  end
+
+  it "どのタブの項目も 1 画面に収まる" do
+    tabs = Dashboard::PcSettings.tabs(pc_tree, pc_runtime, settings_translate)
+    tabs.each do |tab|
+      tab.settings.size.should eq Dashboard::PcSettings::TABS.find!(&.key.==(tab.key)).items.size
+      hits = settings_view.render(Dashboard::SettingsSpecCanvas.new, settings_snapshot(tabs: tabs), Dashboard::Page::Settings, tab.key)
+      tab.settings.reject(&.kind.heading?).each do |setting|
+        hits.any?(&.action.starts_with?("set:#{setting.key}:")).should be_true
+      end
+    end
+  end
+
+  it "値の無い項目は出さない" do
+    tree = pc_tree
+    tree["sources"].as_h.delete("system_health")
+    settings = Dashboard::PcSettings.tabs(tree, pc_runtime, settings_translate).flat_map(&.settings)
+    settings.map(&.key).should_not contain "sources.system_health.enabled"
+  end
+
+  it "入と切、候補、数値を動かし、書き換える場所と新しい値を返す" do
+    pc_change("update.check_enabled", 0).should eq({["update", "check_enabled"], JSON::Any.new(false)})
+    pc_change("sinks.xsoverlay.destination", 1).should eq({["sinks", "xsoverlay", "destination"], JSON::Any.new("pc")})
+    pc_change("sinks.xsoverlay.destination", -1).not_nil![1].should eq JSON::Any.new("frame")
+    pc_change("sources.windows.polling_interval_ms", 1).not_nil![1].should eq JSON::Any.new(600_i64)
+    pc_change("sources.windows.polling_interval_ms", -1).not_nil![1].should eq JSON::Any.new(400_i64)
+    pc_change("defaults.opacity", 1).not_nil![1].should eq JSON::Any.new(0.8)
+    pc_change("defaults.opacity", -1).not_nil![1].should eq JSON::Any.new(0.7)
+    pc_change("defaults.timeout", -1).not_nil![1].should eq JSON::Any.new(0.5)
+  end
+
+  it "範囲の端では動かさない" do
+    tree = pc_tree
+    tree["sleep"].as_h["manual_duration_h"] = JSON::Any.new(24_i64)
+    pc_change("sleep.manual_duration_h", 1, tree).should be_nil
+    tree["defaults"].as_h["timeout"] = JSON::Any.new(0.5)
+    pc_change("defaults.timeout", -1, tree).should be_nil
+  end
+
+  it "時刻を 30 分ずつ動かし、日付をまたいで回る" do
+    pc_change("sleep.schedule.start", 1).not_nil![1].should eq JSON::Any.new("01:30")
+    pc_change("sleep.schedule.start", -1).not_nil![1].should eq JSON::Any.new("00:30")
+    tree = pc_tree
+    tree["sleep"].as_h["schedule"].as_h["start"] = JSON::Any.new("23:45")
+    pc_change("sleep.schedule.start", 1, tree).not_nil![1].should eq JSON::Any.new("00:00")
+    pc_change("sleep.schedule.start", -1, tree).not_nil![1].should eq JSON::Any.new("23:30")
+  end
+
+  it "簡単設定は、候補の係数の組へ差し替える" do
+    path, value = pc_change("defaults.dynamic_timeout", 1).not_nil!
+    path.should eq ["defaults", "dynamic_timeout"]
+    Config::DynamicTimeout.from_json(value.to_json).preset_name.should eq "long"
+
+    tree = pc_tree
+    tree["defaults"].as_h["dynamic_timeout"] = JSON.parse(%({"base": 1.5, "reading_speed": 10.0, "min": 2.0, "max": 9.0}))
+    settings = Dashboard::PcSettings.tabs(tree, pc_runtime, settings_translate).flat_map(&.settings)
+    settings.find! { |setting| setting.key == "defaults.dynamic_timeout" }.value.should eq "カスタム (係数を自分で決める)"
+    Config::DynamicTimeout.from_json(pc_change("defaults.dynamic_timeout", 1, tree).not_nil![1].to_json).preset_name.should eq "shortest"
+  end
+
+  it "設定ファイルに残らない項目と、知らない項目では何も返さない" do
+    pc_change("runtime.relaying", 0).should be_nil
+    pc_change("sinks.xsoverlay.frame_token", 1).should be_nil
+    pc_change("", 0).should be_nil
+  end
+
+  it "返した値は、設定へ載せると検証できる形になる" do
+    root = Config::Root.default
+    Dashboard::PcSettings::TABS.flat_map(&.items).reject { |item| item.type.heading? || item.type.runtime? }.each do |item|
+      [-1, 1].each do |direction|
+        change = pc_change(item.key, direction)
+        next unless change
+        root.with_value(change[0], change[1]).to_json.should_not be_empty
+      end
+    end
   end
 end
 
 describe "ダッシュボードの設定の文言" do
-  it "どの言語にも、項目と値の文言がある" do
+  it "どの言語にも、タブ、項目、値の文言がある" do
     Runtime::I18n::LOCALES.each_key do |code|
       Runtime::I18n.locale = code
-      state = Dashboard::PcSettingsState.new(
-        relaying: true, sleeping: false, destination: "auto", windows: true, service_status: true, system_health: true)
-      texts = Dashboard::PcSettings.list(state, settings_translate).flat_map { |setting| [setting.label, setting.value] }
-      texts.concat(Frame::DashboardSettings.list(Frame::Config.new, settings_translate).flat_map { |setting| [setting.label, setting.value] })
-      %w[open close title on off channel.stable channel.test destination.auto destination.pc destination.frame].each do |key|
+      tabs = Dashboard::PcSettings.tabs(pc_tree, pc_runtime, settings_translate) +
+             Frame::DashboardSettings.tabs(Frame::Config.new, settings_translate)
+      texts = tabs.map(&.label) + tabs.flat_map(&.settings).flat_map { |setting| [setting.label, setting.value] }
+      %w[open close title on off destination.auto destination.pc destination.frame].each do |key|
         texts << Runtime::I18n.t("dashboard.settings.#{key}")
       end
-      texts.each { |text| text.should_not start_with("dashboard.") }
+      texts.each do |text|
+        text.should_not start_with("dashboard.")
+        text.should_not start_with("settings.")
+      end
     end
     Runtime::I18n.locale = "ja"
   end

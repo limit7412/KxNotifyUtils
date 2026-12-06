@@ -79,9 +79,9 @@ src/
     models.cr                        画面へ出す内容（札、直近の通知の行、設定の項目）と、押せる場所
     frame_presenter.cr               Frame 版の状態から画面へ出す内容を作る
     pc_presenter.cr                  PC 版の状態から画面へ出す内容を作る
-    pc_settings.cr                   PC 版の設定画面に並べる項目
+    pc_settings.cr                   PC 版の設定画面のタブと項目（設定ウィンドウと同じ構成）と、値の動かし方
     view.cr                          内容から状態のページを描き、押せる場所を返す
-    view_settings.cr                 設定のページと、ページを行き来するボタン
+    view_settings.cr                 設定のページ（タブ、見出し、項目の行）と、ページを行き来するボタン
     icon.cr                          タブのアイコンを描く
     canvas.cr                        描画先の抽象
     cairo.cr                         libcairo を dlopen して描く Canvas 実装（Frame 版）
@@ -97,7 +97,7 @@ src/
   frame/                           Frame 版の実行環境
     paths.cr                         設定、ログ、ユニットの置き場所（XDG）
     config.cr                        frame.json の型と読み書き
-    dashboard_settings.cr            Frame 版の設定画面に並べる項目と、その変え方
+    dashboard_settings.cr            Frame 版の設定画面のタブと項目、その変え方
     cli.cr                           コマンドラインの解釈
     systemd.cr                       ユーザーユニットの書き出しと登録
     updater.cr                       実行ファイルの置き換えによる更新

@@ -42,6 +42,9 @@ module Dashboard
     )
       @page = Page::Status
       @drawn_page = Page::Status
+      # 設定のページで開いているタブの名前。nil なら先頭のタブを開く。
+      @tab = nil.as(String?)
+      @drawn_tab = nil.as(String?)
       @hits = [] of Hit
       @handle = nil.as(UInt64?)
       @drawn = nil.as(Snapshot?)
@@ -55,6 +58,7 @@ module Dashboard
     end
 
     getter page : Page
+    getter tab : String?
 
     # 主ループから繰り返し呼ぶ。
     def tick(now : Time::Instant = Time.instant) : Nil
@@ -92,6 +96,10 @@ module Dashboard
       when View::ACTION_OPEN_SETTINGS  then @page = Page::Settings
       when View::ACTION_CLOSE_SETTINGS then @page = Page::Status
       else
+        if action.starts_with?(View::ACTION_TAB_PREFIX)
+          @tab = action.lchop(View::ACTION_TAB_PREFIX)
+          return
+        end
         return unless action.starts_with?(View::ACTION_SET_PREFIX)
 
         # 項目の名前に区切りの字は入れない決まりだが、向きは必ず末尾にあるので、後ろから分ける。
@@ -136,6 +144,7 @@ module Dashboard
       @handle = handle
       @drawn = nil
       @page = Page::Status
+      @tab = nil
       # 押せなくても画面は見られるので、失敗しても先へ進む。
       unless @repository.enable_pointer(handle, View::WIDTH, View::HEIGHT)
         Log.warn { "ダッシュボードをレーザーで操作できるようにできなかった" }
@@ -166,7 +175,7 @@ module Dashboard
       return unless handle
 
       snapshot = @snapshot.call
-      return if snapshot == @drawn && @page == @drawn_page
+      return if snapshot == @drawn && @page == @drawn_page && @tab == @drawn_tab
 
       canvas = @canvas.call
       unless canvas
@@ -176,13 +185,14 @@ module Dashboard
         return
       end
 
-      hits = @view.render(canvas, snapshot, @page)
+      hits = @view.render(canvas, snapshot, @page, @tab)
       if @repository.set_raw(handle, canvas.rgba, canvas.width, canvas.height)
         # 押せる場所は、画面を渡せたときだけ差し替える。
         # 渡せなかった間は前の画面が出たままなので、押された位置もその画面の場所と突き合わせる。
         @hits = hits
         @drawn = snapshot
         @drawn_page = @page
+        @drawn_tab = @tab
       end
     end
 
