@@ -31,6 +31,14 @@ module SteamVR
     ERROR_NO_SERVER_FOR_BACKGROUND_APP = 121
     # EVREventType_VREvent_Quit
     EVENT_QUIT = 700
+    # k_unTrackedDeviceIndex_Hmd
+    TRACKED_DEVICE_INDEX_HMD = 0_u32
+    # ETrackedDeviceProperty_Prop_TrackingSystemName_String
+    PROP_TRACKING_SYSTEM_NAME = 1000
+    # ETrackedDeviceProperty_Prop_ModelNumber_String
+    PROP_MODEL_NUMBER = 1001
+    # ETrackedDeviceProperty_Prop_ManufacturerName_String
+    PROP_MANUFACTURER_NAME = 1005
 
     # VREvent_t は openvr_capi.h で 4 バイト境界に詰められている。
     # data の中身は使わないため、大きさだけを合わせたバイト列として宣言する。

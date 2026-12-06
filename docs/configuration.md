@@ -72,7 +72,10 @@
       "enabled": true,
       "transport": "websocket",
       "websocket_port": 42070,
-      "udp_port": 42069
+      "udp_port": 42069,
+      "destination": "auto",
+      "host": "localhost",
+      "frame_host": "frame.local"
     }
   },
 
@@ -417,9 +420,47 @@ XSOverlay へ通知を送る。
 - **enabled**：このシンクを使うかどうか。
 - **transport**：`websocket` または `udp`。既定は `websocket` である。
 - **websocket_port**：XSOverlay の WebSocket API のポート。既定は 42070 である。
-- **udp_port**：レガシーの UDP API のポート。既定は 42069 である。
+- **udp_port**：レガシーの UDP API のポート。既定は 42069 である。Steam Frame へ送るときもこのポートを使う。
+- **destination**：送り先の選び方。`auto`、`pc`、`frame` のいずれか。既定は `auto` である。
+- **host**：PC の XSOverlay のホスト。既定は `localhost` である。
+- **frame_host**：Steam Frame のホスト名か IP アドレス。既定は `frame.local` である。
 
 `udp` は WebSocket に問題が出た場合の退避手段として残しており、恒久的な運用先としては勧めない。
+
+### 送り先の選び方
+
+XSOverlay は PC でも Steam Frame の中でも動く。
+通知は 1 件につきどちらか一方へ送る。両方へ送ると、両方で XSOverlay が動いているときに同じ通知が二重に見えるためである。
+
+- **auto**：PC の XSOverlay に WebSocket で接続できていれば PC へ送る。接続できておらず、SteamVR の HMD が Steam Frame のときだけ Frame へ送る。
+- **pc**：常に PC の XSOverlay へ送る。
+- **frame**：常に Steam Frame の XSOverlay へ送る。
+
+`auto` は、Frame を使わない利用者の挙動を変えない。
+PC の XSOverlay を使っている間は、HMD が Frame でも PC へ送る。PC の XSOverlay の表示はゲームの映像と一緒に Frame へ届くためである。
+
+`transport` が `udp` のときは、PC の XSOverlay に届くかどうかを知る手段が無い。
+このとき `auto` は HMD だけで決め、Steam Frame なら Frame へ、それ以外なら PC へ送る。
+
+HMD が Steam Frame かどうかは、SteamVR から読んだ HMD の名前で判定する。
+SteamVR が動いていない間は判定できず、`auto` は PC へ送る。
+判定に使った名前は、変わるたびにログへ `HMD: ...` の行で残す。
+
+### Steam Frame へ送るときの制約
+
+Frame へは `transport` の値にかかわらず UDP で送る。
+Frame の XSOverlay は WebSocket を Frame 自身からしか受け付けず、PC から届くのは UDP だけである。
+`transport` と `websocket_port` は PC の XSOverlay にだけ使う。
+
+UDP で送ることから、次の制約がある。
+
+- 届いたかどうかも、Frame の XSOverlay が動いているかどうかも PC からは分からない。通知履歴には「送信済み」と出る。
+- アプリのアイコンは既定のアイコンに変わる。画像を載せると通知が 1 つのパケットに収まらず、分割された断片が 1 つ欠けるだけで通知ごと失われるためである。`warning` などの組み込みアイコンはそのまま出る。
+- XSOverlay はこの UDP の API を旧式として扱っている。将来の版で受け付けなくなる可能性がある。
+
+`frame_host` の既定値 `frame.local` は、Frame が LAN で名乗る名前である。
+Frame のホスト名を変えたときはその名前に `.local` を付けて書く。名前を引けない環境では IP アドレスを書けるが、IP アドレスはルーターの割り当てで変わることがある。
+名前は 60 秒ごとに引き直す。引けなかったときは 30 秒のあいだ引き直さず、その間の通知は捨てる。
 
 有効な通知先が 1 つも無い設定は保存できない。
 中継先が無いまま常駐するのは、設定を書き間違えている可能性が高いためである。

@@ -323,6 +323,7 @@ module Fakes
     property fail_add : Bool = false
     property fail_remove : Bool = false
     property fail_set_auto_launch : Bool = false
+    property hmd_names : Array(String) = [] of String
 
     def open : Bool
       @opened = true

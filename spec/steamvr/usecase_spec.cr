@@ -180,4 +180,41 @@ describe SteamVR::Usecase do
       repository.acknowledged.should be_false
     end
   end
+
+  describe "#frame_hmd?" do
+    it "HMD が deckard を名乗っていれば Steam Frame とみなす" do
+      usecase, repository, _ = build
+      repository.hmd_names = ["lighthouse", "Deckard MP", "Valve"]
+
+      usecase.frame_hmd?.should be_true
+    end
+
+    it "製品名で名乗っていても Steam Frame とみなす" do
+      usecase, repository, _ = build
+      repository.hmd_names = ["Steam Frame"]
+
+      usecase.frame_hmd?.should be_true
+    end
+
+    it "ほかの HMD は Steam Frame とみなさない" do
+      usecase, repository, _ = build
+      repository.hmd_names = ["lighthouse", "Index", "Valve"]
+
+      usecase.frame_hmd?.should be_false
+    end
+
+    it "HMD の名前を読めなければ Steam Frame とみなさない" do
+      usecase, _, _ = build
+
+      usecase.frame_hmd?.should be_false
+    end
+
+    it "OpenVR が使えないときは Steam Frame とみなさない" do
+      usecase, repository, _ = build
+      repository.hmd_names = ["deckard mp"]
+      repository.opened = false
+
+      usecase.frame_hmd?.should be_false
+    end
+  end
 end

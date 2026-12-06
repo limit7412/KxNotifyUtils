@@ -148,6 +148,34 @@ module SteamVR
       Proc(Nil).new(@system.value.acknowledge_quit_exiting, Pointer(Void).null).call
     end
 
+    HMD_NAME_PROPERTIES = [
+      LibOpenVR::PROP_TRACKING_SYSTEM_NAME,
+      LibOpenVR::PROP_MODEL_NUMBER,
+      LibOpenVR::PROP_MANUFACTURER_NAME,
+    ]
+
+    # 読むバッファの大きさ。名前は短く、これに収まらないものは読まずに捨てる。
+    HMD_NAME_BUFFER_SIZE = 256
+
+    def hmd_names : Array(String)
+      names = [] of String
+      return names unless @opened
+
+      call = Proc(UInt32, Int32, UInt8*, UInt32, Int32*, UInt32).new(
+        @system.value.get_string_tracked_device_property, Pointer(Void).null)
+      buffer = Bytes.new(HMD_NAME_BUFFER_SIZE)
+      HMD_NAME_PROPERTIES.each do |property|
+        error = 0
+        # 戻り値は終端の NUL を含む長さである。
+        # HMD がつながっていないときや項目が無いときは、エラーが立って 0 が返る。
+        length = call.call(
+          LibOpenVR::TRACKED_DEVICE_INDEX_HMD, property, buffer.to_unsafe, buffer.size.to_u32, pointerof(error))
+        next unless error == LibOpenVR::ERROR_NONE && length > 1 && length <= buffer.size
+        names << String.new(buffer[0, length - 1])
+      end
+      names
+    end
+
     # openvrpaths.vrpath の runtime 配列から openvr_api.dll を探す。
     private def load_library : Bool
       return true unless @library.null?

@@ -46,12 +46,37 @@ module SteamVR
 
     APP_KEY = "kairo.kxnotifyutils"
 
+    # Steam Frame の HMD が名乗る文字列。大文字と小文字は区別しない。
+    #
+    # PC の XSOverlay は、Frame をつないだときの HMD を「deckard mp」と記録していた。
+    # deckard は Frame の開発時の名前である。
+    # どの項目にこの名前が入るかは確かめられていないため、hmd_names が返す全項目を見る。
+    # 製品名で名乗る版に備えて、steam frame も受ける。
+    FRAME_HMD_PATTERN = /deckard|steam\s*frame/i
+
     def initialize(
       @repository : Repository,
       @store : ManifestStore,
       @manifest_path : String,
       @exe_path : String,
     )
+      @logged_hmd_names = nil.as(Array(String)?)
+    end
+
+    # いまつながっている HMD が Steam Frame か。
+    # 通知の送り先を決めるために、通知のたびに呼ばれる。
+    def frame_hmd? : Bool
+      return false unless @repository.opened?
+
+      names = @repository.hmd_names
+      frame = names.any?(&.matches?(FRAME_HMD_PATTERN))
+      # 判定を誤ったときに、HMD が何と名乗っていたかをログから追えるようにする。
+      # 通知のたびに書くとログが埋まるので、変わったときだけ書く。
+      unless @logged_hmd_names == names
+        @logged_hmd_names = names
+        Log.info { "HMD: #{names.empty? ? "不明" : names.join(" / ")} (Steam Frame: #{frame})" }
+      end
+      frame
     end
 
     # vrmanifest の内容を組み立てる。

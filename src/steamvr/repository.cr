@@ -22,6 +22,10 @@ module SteamVR
 
     # 終了処理に入る前に SteamVR へ応答する（AcknowledgeQuit_Exiting）。
     abstract def acknowledge_quit : Nil
+
+    # HMD が名乗っている文字列（トラッキングシステム名、型番、製造元）。
+    # 初期化できていないときと、読めなかった項目は含めない。
+    abstract def hmd_names : Array(String)
   end
 
   # vrmanifest ファイルの読み書きの境界。

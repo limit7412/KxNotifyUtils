@@ -56,6 +56,50 @@ describe XSOverlay::NotificationObject do
   end
 end
 
+describe XSOverlay::LegacyNotificationObject do
+  it "種別を messageType というキーで送る" do
+    json = JSON.parse(XSOverlay::LegacyNotificationObject.from_message(message).to_json)
+
+    json["messageType"].as_i.should eq 1
+    json["type"]?.should be_nil
+  end
+
+  it "種別のほかは WebSocket の通知オブジェクトと同じ項目を持つ" do
+    legacy = JSON.parse(XSOverlay::LegacyNotificationObject.from_message(message).to_json).as_h
+    current = JSON.parse(XSOverlay::NotificationObject.from_message(message).to_json).as_h
+
+    legacy.delete("messageType")
+    current.delete("type")
+    legacy.should eq current
+  end
+
+  it "上限に収まるなら base64 のアイコンを残す" do
+    object = XSOverlay::LegacyNotificationObject.from_message(message(icon: Notify::Icon.base64("PNG")))
+    json = JSON.parse(object.to_datagram(1472))
+
+    json["useBase64Icon"].as_bool.should be_true
+    json["icon"].as_s.should eq "PNG"
+  end
+
+  it "上限を超えるなら base64 のアイコンを既定のアイコンへ差し替える" do
+    object = XSOverlay::LegacyNotificationObject.from_message(message(icon: Notify::Icon.base64("A" * 4000)))
+    datagram = object.to_datagram(1472)
+    json = JSON.parse(datagram)
+
+    datagram.bytesize.should be <= 1472
+    json["useBase64Icon"].as_bool.should be_false
+    json["icon"].as_s.should eq "default"
+    json["title"].as_s.should eq "Discord: 件名"
+    json["content"].as_s.should eq "本文"
+  end
+
+  it "組み込みアイコンは上限を超えても差し替えない" do
+    object = XSOverlay::LegacyNotificationObject.from_message(message(icon: Notify::Icon.builtin("warning")))
+
+    JSON.parse(object.to_datagram(10))["icon"].as_s.should eq "warning"
+  end
+end
+
 describe XSOverlay::Envelope do
   it "通知オブジェクトを jsonData に文字列として包む" do
     envelope = XSOverlay::Envelope.for(XSOverlay::NotificationObject.from_message(message))
@@ -77,5 +121,44 @@ describe XSOverlay::Settings do
   it "ポート番号が範囲外なら検証で弾く" do
     XSOverlay::Settings.validate(JSON.parse(%({"websocket_port": 0}))).should_not be_empty
     XSOverlay::Settings.validate(JSON.parse(%({"websocket_port": 42070}))).should be_empty
+  end
+  it "送り先とホストの既定は、Frame を使わない利用者の挙動を変えない" do
+    settings = XSOverlay::Settings.new
+
+    settings.destination.should eq XSOverlay::Destination::Auto
+    settings.host.should eq "localhost"
+    settings.frame_host.should eq "frame.local"
+  end
+
+  it "destination を auto と pc と frame で読み分ける" do
+    XSOverlay::Settings.from_json(%({"destination": "auto"})).destination.should eq XSOverlay::Destination::Auto
+    XSOverlay::Settings.from_json(%({"destination": "pc"})).destination.should eq XSOverlay::Destination::Pc
+    XSOverlay::Settings.from_json(%({"destination": "frame"})).destination.should eq XSOverlay::Destination::Frame
+  end
+
+  it "ホスト名と IP アドレスを受け付ける" do
+    ["localhost", "frame.local", "192.168.1.8", "my-frame", "fe80::1"].each do |host|
+      XSOverlay::Settings.validate(JSON.parse({"host" => host, "frame_host" => host}.to_json)).should be_empty
+    end
+  end
+
+  it "URL の区切りや空白を含むホストは検証で弾く" do
+    ["", "frame.local/path", "frame local", "a?b=c", "user@host", "host\n"].each do |host|
+      XSOverlay::Settings.validate(JSON.parse({"host" => host}.to_json)).should_not be_empty
+      XSOverlay::Settings.validate(JSON.parse({"frame_host" => host}.to_json)).should_not be_empty
+    end
+  end
+
+  it "未知の destination は検証で弾く" do
+    XSOverlay::Settings.validate(JSON.parse(%({"destination": "quest"}))).should_not be_empty
+  end
+
+  it "with_host は host だけを差し替える" do
+    settings = XSOverlay::Settings.from_json(%({"udp_port": 5000, "frame_host": "frame.local"}))
+    copy = settings.with_host("frame.local")
+
+    copy.host.should eq "frame.local"
+    copy.udp_port.should eq 5000
+    settings.host.should eq "localhost"
   end
 end
