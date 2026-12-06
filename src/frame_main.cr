@@ -7,6 +7,7 @@ require "./frame/paths"
 require "./frame/systemd"
 require "./frame/updater"
 require "./dashboard/cairo"
+require "./dashboard/frame_presenter"
 require "./dashboard/openvr_overlay"
 require "./dashboard/usecase"
 require "./frame_relay/discovery"
@@ -145,6 +146,7 @@ module KxNotifyUtilsFrame
       return nil unless config.dashboard.enabled
 
       view = Dashboard::View.new(->(key : String, vars : Hash(String, String)) { KxNotifyUtilsFrame.t(key, vars) })
+      presenter = Dashboard::FramePresenter.new(->(key : String, vars : Hash(String, String)) { KxNotifyUtilsFrame.t(key, vars) })
       font = KxNotifyUtilsFrame.t("dashboard.font_family")
       Dashboard::Usecase.new(
         Dashboard::OpenVROverlay.new(config.dashboard.openvr_library_path),
@@ -157,7 +159,7 @@ module KxNotifyUtilsFrame
         end,
         -> do
           reading = sources.battery_reading
-          Dashboard::Snapshot.new(
+          presenter.snapshot(Dashboard::FrameState.new(
             version: VERSION,
             xsoverlay_connected: upstream.connected?,
             relay_enabled: !server.nil?,
@@ -166,7 +168,7 @@ module KxNotifyUtilsFrame
             battery: reading.try { |value| Dashboard::BatteryStatus.new(value.percent, value.charging) },
             suppressing: sources.suppressing?,
             recent: recent.entries.dup,
-          )
+          ))
         end,
       )
     end

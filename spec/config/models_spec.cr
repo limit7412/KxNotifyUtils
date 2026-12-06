@@ -108,6 +108,11 @@ describe Config::Root do
     restored.filter.mode.should eq Config::FilterMode::Whitelist
   end
 
+  it "dashboard セクションが無い設定では、タブを出す既定値になる" do
+    Config::Root.from_json(%({"log_level": "info"})).dashboard.enabled.should be_true
+    Config::Root.from_json(%({"dashboard": {"enabled": false}})).dashboard.enabled.should be_false
+  end
+
   describe "#with_sink_values" do
     it "渡したキーだけを差し替え、他のキーと元のスナップショットは変えない" do
       root = Config::Root.default

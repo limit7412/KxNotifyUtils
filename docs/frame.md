@@ -144,6 +144,8 @@ SteamVR が動いている間、ダッシュボードに「KxNotifyUtils」の�
 
 画像は `scripts/preview_dashboard.cr` で描いたもので、実機の画面ではない。
 
+PC 版も同じ作りのタブを出す。画面の組み立てと SteamVR へ出す手順は共通で、札の中身だけが違う（docs/architecture.md）。
+
 画面は libcairo で描いた画素を SteamVR へ渡す。libcairo と `libopenvr_api.so` は Frame に入っているものを実行時に読み込む。
 どちらかが見つからないときはタブを出さないだけで、中継と通知は続ける。
 SteamVR が動いていない間は 30 秒ごとにつなぎ直す。SteamVR を起こすことはしない。

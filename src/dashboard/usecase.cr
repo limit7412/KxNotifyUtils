@@ -9,6 +9,9 @@ module Dashboard
   #
   # SteamVR が動いていない間は何も出せない。間隔を空けてつなぎ直し、つながったらタブを作る。
   # どこで失敗しても中継は続ける。この画面は見るためのもので、無くても通知は届く。
+  #
+  # Frame 版と PC 版が同じものを使う。版ごとに違うのは、SteamVR へ出す手段（repository）、
+  # 描画先（canvas）、画面へ出す内容（snapshot）の 3 つで、どれも外から渡す。
   class Usecase
     Log = ::Log.for("dashboard")
 
@@ -42,7 +45,12 @@ module Dashboard
     # 主ループから繰り返し呼ぶ。
     def tick(now : Time::Instant = Time.instant) : Nil
       return if @canvas_failed
-      return connect(now) unless @repository.opened?
+      unless @repository.opened?
+        # 接続がこちらの知らないうちに閉じていたら、前の接続で作ったタブはもう無い。
+        @handle = nil
+        @drawn = nil
+        return connect(now)
+      end
 
       if @repository.quit_requested?
         Log.info { "SteamVR が終了するため、ダッシュボードを閉じる" }
@@ -90,7 +98,7 @@ module Dashboard
 
       canvas = @canvas.call
       unless canvas
-        # libcairo が無い。繰り返しても変わらないので、以後は何もしない。
+        # 描画先を作れない（Frame 版なら libcairo が無い）。繰り返しても変わらないので、以後は何もしない。
         @canvas_failed = true
         release
         return

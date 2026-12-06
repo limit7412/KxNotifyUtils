@@ -24,10 +24,34 @@ module SteamVR
       @opened = false
       @reported_init_error = nil.as(Int32?)
       @logged_library_path = nil.as(String?)
+      @get_generic = nil.as(Proc(UInt8*, Int32*, Void*)?)
+      @version_valid = nil.as(Proc(UInt8*, Bool)?)
+      @session = 0_i64
     end
 
     def opened? : Bool
       @opened
+    end
+
+    # 初期化に成功するたびに進む番号。
+    #
+    # interface で受け取った FnTable は、その初期化の間だけ有効である。
+    # 受け取った側はこの番号を覚えておき、変わっていたら取り直す。
+    getter session : Int64
+
+    # ほかのコンテキストが同じ接続で別のインターフェースを使うための口。
+    # FnTable を返す。初期化できていないときと、SteamVR がその版を持たないときは null を返す。
+    #
+    # OpenVR の初期化はプロセスに 1 つしか持てない。
+    # ダッシュボードのタブ（Dashboard::SharedOpenVROverlay）は、ここから IVROverlay を受け取って使う。
+    def interface(version : String) : Void*
+      get_generic = @get_generic
+      version_valid = @version_valid
+      return Pointer(Void).null unless @opened && get_generic && version_valid
+      return Pointer(Void).null unless version_valid.call(version.to_unsafe)
+
+      error = 0
+      get_generic.call("FnTable:#{version}".to_unsafe, pointerof(error))
     end
 
     # openvr_api.dll の解決、OpenVR の初期化、FnTable の取得までを行う。
@@ -96,6 +120,9 @@ module SteamVR
         return close_and_unload
       end
 
+      @get_generic = get_generic
+      @version_valid = version_valid
+      @session += 1
       @opened = true
       Log.info { "OpenVR を初期化した" }
       true
@@ -281,6 +308,8 @@ module SteamVR
       @shutdown_internal = nil
       @system = Pointer(LibOpenVR::IVRSystemFnTable).null
       @applications = Pointer(LibOpenVR::IVRApplicationsFnTable).null
+      @get_generic = nil
+      @version_valid = nil
       @opened = false
       unload
     end

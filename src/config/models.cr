@@ -254,6 +254,17 @@ module Config
     end
   end
 
+  # SteamVR のダッシュボードに出すタブの設定。
+  class DashboardSection
+    include JSON::Serializable
+
+    # タブを出すか。
+    property enabled : Bool = true
+
+    def initialize
+    end
+  end
+
   # 更新の確認の設定（issue #10）。
   class UpdateSection
     include JSON::Serializable
@@ -386,6 +397,7 @@ module Config
     property defaults : Defaults = Defaults.new
     property rules : Array(Rule) = [] of Rule
     property steamvr : SteamVRSection = SteamVRSection.new
+    property dashboard : DashboardSection = DashboardSection.new
     property update : UpdateSection = UpdateSection.new
     property sleep : SleepSection = SleepSection.new
     property log_level : String = "info"

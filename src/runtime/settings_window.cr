@@ -844,6 +844,9 @@ module Runtime
       box.append(buttons, false)
 
       box.append(UIng::Label.new(I18n.t("settings.steamvr.note")), false)
+
+      box.append(check("dashboard.enabled", I18n.t("settings.steamvr.dashboard")), false)
+      box.append(UIng::Label.new(I18n.t("settings.steamvr.dashboard_note")), false)
       box
     end
 
@@ -888,6 +891,7 @@ module Runtime
       set_choice("language", LANGUAGES, @draft.language)
       set_choice("update_channel", UPDATE_CHANNELS, @draft.update.channel)
       set_check("update.check_enabled", @draft.update.check_enabled)
+      set_check("dashboard.enabled", @draft.dashboard.enabled)
       set_check("sleep.schedule.enabled", @draft.sleep.schedule.enabled)
       set_text("sleep.schedule.start", @draft.sleep.schedule.start_time)
       set_text("sleep.schedule.end", @draft.sleep.schedule.end_time)
@@ -1313,6 +1317,7 @@ module Runtime
       root.language = selected_value("language", LANGUAGES)
       root.update.channel = selected_value("update_channel", UPDATE_CHANNELS)
       root.update.check_enabled = checked?("update.check_enabled")
+      root.dashboard.enabled = checked?("dashboard.enabled")
       # 知らせ済みの版はアプリが書き込む記録であり、画面では編集しない。
       # 画面を開いている間に更新の確認が終わると現在の設定だけが変わるため、
       # steamvr セクションと同じく、下書きの古い記録で上書きしない。
