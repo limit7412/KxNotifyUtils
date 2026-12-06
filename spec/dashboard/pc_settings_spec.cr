@@ -294,6 +294,38 @@ describe Dashboard::PcSettings do
     form.bar.message.should eq Runtime::I18n.t("settings.external_change")
   end
 
+  it "押した値を元へ戻したあとは、外で変わった設定をそのまま映す" do
+    form, config, _ = pc_form
+    press(form, "update.check_enabled")
+    press(form, "update.check_enabled")
+    form.tabs
+    form.bar.dirty.should be_false
+
+    # アプリが書く記録が変わっただけでは、編集中とは見なさない。
+    config.record(&.with_update_notified("v9.9.9")).should be_true
+    config.save(config.current.dup_snapshot.tap { |root| root.sleep.manual_duration_h = 5 }).should be_empty
+    row(form, "sleep.manual_duration_h").value.should eq "5"
+    form.bar.dirty.should be_false
+    form.bar.message.should be_empty
+  end
+
+  it "設定ファイルへ書けなかったら、理由を出して下書きを残す" do
+    form, config, repository = pc_form
+    press(form, "update.check_enabled")
+    repository.unwritable = true
+    form.press(Dashboard::SETTINGS_SAVE, 0)
+
+    form.bar.message.should start_with Runtime::I18n.t("settings.dialog.cannot_save")
+    config.current.update.check_enabled.should be_true
+    form.tabs
+    form.bar.dirty.should be_true
+    row(form, "update.check_enabled").on.should be_false
+
+    repository.unwritable = false
+    form.press(Dashboard::SETTINGS_SAVE, 0)
+    config.current.update.check_enabled.should be_false
+  end
+
   it "アプリが書く記録（SteamVR の登録、知らせ済みの版）は、古い下書きで上書きしない" do
     form, config, _ = pc_form
     press(form, "update.check_enabled")

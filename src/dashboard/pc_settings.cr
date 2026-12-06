@@ -1,3 +1,4 @@
+require "log"
 require "json"
 require "../config/models"
 require "../config/usecase"
@@ -22,6 +23,8 @@ module Dashboard
   # 末尾の「操作」のタブは設定ウィンドウに無い。トレイのメニューにある一時停止とおやすみモードを置く場所で、
   # VR の中からはトレイを押せないために足してある。この 2 つは保存を待たず、押したときに働く。
   class PcSettings
+    Log = ::Log.for("dashboard")
+
     TIMEOUT_MODES   = %w[dynamic fixed]
     FILTER_MODES    = %w[blacklist whitelist]
     TRANSPORTS      = %w[websocket udp]
@@ -203,12 +206,27 @@ module Dashboard
     private def follow_config : Nil
       return if @config.current.same?(@base)
 
-      if @edited
+      if @edited && differs_from_base?
         @base = @config.current
         @external = true
       else
         reset_draft
       end
+    end
+
+    # 下書きが、読み込んだときの設定と違うか。
+    #
+    # 押した値を元へ戻したあとは、編集した印が残っていても、捨てるものが無い。
+    # 印だけで判断すると、変更を残していないのに、外で変わった設定を古い下書きで上書きできてしまう。
+    # アプリが書く記録（SteamVR の登録、知らせ済みの版）は下書きに含めないので、比べる前に揃える。
+    private def differs_from_base? : Bool
+      root, _ = collect
+      return true unless root
+
+      base = @base.dup_snapshot
+      base.steamvr = root.steamvr
+      base.update.notified_version = root.update.notified_version
+      root.to_json != base.to_json
     end
 
     private def reset_draft : Nil
@@ -238,7 +256,14 @@ module Dashboard
       end
 
       # 画面で全項目を確かめたうえでの保存なので、設定ウィンドウと同じく、読めなかったファイルもここで置き換える。
-      errors = @config.save(root, overwrite_unreadable: true)
+      errors = begin
+        @config.save(root, overwrite_unreadable: true)
+      rescue exception
+        # 権限や容量の不足で書けなかった。下書きは残し、理由を帯へ出す。ヘッドセットの中ではログを読めない。
+        Log.error(exception: exception) { "ダッシュボードから設定を保存できなかった" }
+        @message = failure("settings.dialog.cannot_save", [exception.message || exception.class.name])
+        return
+      end
       if errors.empty?
         reset_draft
         @message = t("settings.dialog.saved_body")
