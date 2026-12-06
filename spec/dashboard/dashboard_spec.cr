@@ -354,6 +354,13 @@ describe Dashboard::Usecase do
     overlay.thumbnails.should eq [{Dashboard::Icon::SIZE, Dashboard::Icon::SIZE}]
   end
 
+  it "版の名前に -test が付くときだけ、アイコンの色を入れ替える" do
+    Dashboard::Icon.inverted?("0.2.6-test5").should be_true
+    Dashboard::Icon.inverted?("0.2.6").should be_false
+    # 手元のビルドの既定値は、安定版と同じ色にする。
+    Dashboard::Icon.inverted?("0.1.0-dev").should be_false
+  end
+
   it "アイコンの描画先が無ければ、アイコンを付けずにタブを出す" do
     overlay = FakeOverlay.new
     usecase = Dashboard::Usecase.new(overlay, dashboard_view, "KxNotifyUtils",
@@ -713,10 +720,22 @@ end
       # 地は余白を空けて丸めてあり、外側は透ける。
       gdiplus_pixel(pixels, size, 0, 0)[3].should eq 0_u8
       gdiplus_pixel(pixels, size, size // 2, 2)[3].should eq 0_u8
-      # 余白の内側は地の色、受け皿の線の上は印の色である。
+      # 余白の内側は地の色、受け皿の線の上と釣鐘の中は印の色である。
       gdiplus_pixel(pixels, size, size // 2, 14).should eq({0x1f_u8, 0x23_u8, 0x2b_u8, 0xff_u8})
       rim_y = (size * (0.5 + Dashboard::Icon::RIM_Y)).to_i
       gdiplus_pixel(pixels, size, size // 2 + 13, rim_y).should eq({0x5a_u8, 0xa9_u8, 0xff_u8, 0xff_u8})
+      gdiplus_pixel(pixels, size, size // 2, size // 2).should eq({0x5a_u8, 0xa9_u8, 0xff_u8, 0xff_u8})
+    end
+
+    it "プレリリースのタブのアイコンは、地と印の色を入れ替えて描く" do
+      size = Dashboard::Icon::SIZE
+      canvas = Dashboard::GdiplusCanvas.create(size, size).not_nil!
+      Dashboard::Icon.render(canvas, inverted: true)
+
+      pixels = canvas.rgba
+      gdiplus_pixel(pixels, size, 0, 0)[3].should eq 0_u8
+      gdiplus_pixel(pixels, size, size // 2, 14).should eq({0x5a_u8, 0xa9_u8, 0xff_u8, 0xff_u8})
+      gdiplus_pixel(pixels, size, size // 2, size // 2).should eq({0x1f_u8, 0x23_u8, 0x2b_u8, 0xff_u8})
     end
 
     it "ダッシュボードの画面を描いて PNG へ書き出す" do

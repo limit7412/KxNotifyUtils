@@ -259,4 +259,9 @@ CI では `status-server-backend-ci.yml` と `status-server-infra-ci.yml` が、
 python3 tools/generate_icon.py
 ```
 
+`res/kxnotifyutils.ico` と `res/kxnotifyutils-test.ico` の 2 つができる。
+後者は地と印の色を入れ替えたもので、版の名前に `-test` が付くプレリリースに埋める。
+どちらを埋めるかは `scripts/build.ps1` が `-Version` の値から決める。
+ダッシュボードのタブのアイコンは実行時に描くので、形を変えるときは `src/dashboard/icon.cr` の数値も合わせる。
+
 外部ライブラリを使わずに PNG を組み立て、PNG 形式のエントリを持つ ICO として書き出す。

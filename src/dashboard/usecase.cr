@@ -41,6 +41,8 @@ module Dashboard
       @change : Proc(String, Int32, Nil) = ->(_key : String, _direction : Int32) { },
       # キーボードで打った文字を渡す。項目の名前と、打った文字を受け取る。
       @input : Proc(String, String, Nil) = ->(_key : String, _text : String) { },
+      # タブのアイコンの地と印の色を入れ替えるか。プレリリースの版で真にする。
+      @icon_inverted : Bool = false,
     )
       @page = Page::Status
       @drawn_page = Page::Status
@@ -255,7 +257,7 @@ module Dashboard
       canvas = @icon_canvas.call
       return unless canvas
 
-      Icon.render(canvas)
+      Icon.render(canvas, @icon_inverted)
       unless @repository.set_thumbnail(canvas.rgba, canvas.width, canvas.height)
         Log.warn { "ダッシュボードのタブのアイコンを渡せなかった" }
       end

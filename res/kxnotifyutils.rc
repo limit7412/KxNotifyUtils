@@ -10,6 +10,9 @@
 
 // トレイと実行ファイルのアイコン。
 // Tray::APP_ICON_RESOURCE がこの ID を LoadIconW に渡す。
+//
+// 版の名前に -test が付くプレリリースでは、scripts/build.ps1 がこの行のファイルを
+// 地と印の色を入れ替えた kxnotifyutils-test.ico へ書き換えてからコンパイルする。
 1 ICON "kxnotifyutils.ico"
 
 // exe のバージョン情報。

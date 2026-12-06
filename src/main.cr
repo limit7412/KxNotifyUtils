@@ -1478,6 +1478,7 @@ module KxNotifyUtils
         # 保存すると通知先や通知元を作り直すので、描いている途中では行わない。
         ->(key : String, direction : Int32) { @dashboard_events << -> { settings.press(key, direction) }; nil },
         ->(key : String, text : String) { @dashboard_events << -> { settings.input(key, text) }; nil },
+        icon_inverted: Dashboard::Icon.inverted?(VERSION),
       )
     end
 
