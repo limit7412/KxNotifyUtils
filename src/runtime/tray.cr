@@ -33,6 +33,7 @@ module Runtime
       ApplyUpdate       = 12
       StartSleep        = 13
       StopSleep         = 14
+      OpenHistory       = 15
     end
 
     # 更新の進み具合。メニューに出す項目を選ぶために持つ（issue #10 第 2 段階）。
@@ -304,6 +305,7 @@ module Runtime
           append(menu, Command::StopSleep, I18n.t("tray.menu.stop_sleep"))
         end
         append(menu, Command::SendTestMessage, I18n.t("tray.menu.send_test"))
+        append(menu, Command::OpenHistory, I18n.t("tray.menu.history"))
         separator(menu)
         append(menu, Command::OpenSettings, I18n.t("tray.menu.settings"))
         append(menu, Command::OpenConfigFile, I18n.t("tray.menu.open_config"))

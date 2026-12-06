@@ -13,6 +13,7 @@ require "./runtime/icon_repository"
 require "./runtime/logging"
 require "./runtime/paths"
 require "./runtime/scheduler"
+require "./runtime/history_window"
 require "./runtime/settings_window"
 require "./runtime/tray"
 require "./runtime/win32"
@@ -215,6 +216,7 @@ module KxNotifyUtils
       @update_last_channel = nil.as(String?)
       @scheduler = Runtime::Scheduler.new(@relay, @steamvr, @errors)
       @settings_window = nil.as(Runtime::SettingsWindow?)
+      @history_window = nil.as(Runtime::HistoryWindow?)
       @stopping = false
     end
 
@@ -501,6 +503,7 @@ module KxNotifyUtils
       UIng.init
       UIng.main_steps
       @settings_window = build_settings_window
+      @history_window = Runtime::HistoryWindow.new(@relay.history)
     rescue exception
       Log.error(exception: exception) { "設定編集ウィンドウを使えない" }
     end
@@ -1204,6 +1207,8 @@ module KxNotifyUtils
         )
       in .open_settings?
         @settings_window.try(&.open)
+      in .open_history?
+        @history_window.try(&.open)
       in .open_config_file?
         open_with_shell(@config.repository.path)
       in .reload_config?
@@ -1431,6 +1436,7 @@ module KxNotifyUtils
       return unless window
       UIng.main_step(false)
       window.tick
+      @history_window.try(&.tick)
     rescue exception
       @errors.handle("error.settings_window", exception)
     end

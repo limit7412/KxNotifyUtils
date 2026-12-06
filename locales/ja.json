@@ -300,5 +300,18 @@
   "status.system_health.stopped": "監視していない",
   "status.system_health.memory": "メモリ {value}%",
   "status.system_health.gpu": "GPU {temperature}℃（上限 {limit}℃、余裕 {margin}℃、ファン {fan}%）",
-  "status.system_health.gpu_unavailable": "GPU の値は取れていない"
+  "status.system_health.gpu_unavailable": "GPU の値は取れていない",
+  "tray.menu.history": "通知履歴",
+  "history.window_title": "KxNotifyUtils の通知履歴",
+  "history.note": "中継した通知を新しい順に {count} 件まで表示します。\n履歴は保存されず、KxNotifyUtils を終了すると消えます。",
+  "history.column.time": "時刻",
+  "history.column.app": "アプリ",
+  "history.column.title": "件名",
+  "history.column.body": "本文",
+  "history.column.outcome": "結果",
+  "history.outcome.delivered": "送信済み",
+  "history.outcome.dropped": "送信できず",
+  "history.empty": "中継した通知はまだありません。",
+  "history.select_hint": "一覧から通知を選ぶと、ここに全文を表示します。",
+  "history.clear": "履歴を消去"
 }

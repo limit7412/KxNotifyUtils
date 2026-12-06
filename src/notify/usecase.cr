@@ -1,4 +1,5 @@
 require "log"
+require "./history"
 require "./models"
 require "./repository"
 
@@ -25,6 +26,9 @@ module Notify
     # ソース別の直近の観測結果。
     # 設定 GUI がルールの match_app_id を選ばせるための入力補助に使う（仕様書 4.8.1 節）。
     getter observed_apps : Hash(String, String) = {} of String => String
+
+    # 中継した通知の直近の履歴。履歴ウィンドウが読む。
+    getter history : History = History.new
 
     def initialize(
       @sources : Array(SourceRepository),
@@ -97,13 +101,15 @@ module Notify
       # 展開後を書くと debug でも本文を残さないという約束を破ることになる。
       Log.debug { "中継する: #{incoming.source} #{incoming.app_id} #{incoming.title}" }
       @relayed[incoming.source] += 1
-      deliver(message)
+      delivered = deliver(message)
+      @history.record(incoming, delivered > 0 ? History::Outcome::Delivered : History::Outcome::Dropped)
       true
     end
 
-    # 全シンクへ同報する。
+    # 全シンクへ同報し、受け取ったシンクの数を返す。
     # あるシンクの失敗が他のシンクへの送信を妨げないよう、シンクごとに失敗を閉じ込める。
-    def deliver(message : Message) : Nil
+    def deliver(message : Message) : Int32
+      delivered = 0
       @sinks.each do |sink|
         ok = begin
           sink.send_message(message)
@@ -113,12 +119,14 @@ module Notify
         end
 
         if ok
+          delivered += 1
           @delivered[sink.sink_id] += 1
         else
           @dropped[sink.sink_id] += 1
           Log.debug { "シンク #{sink.sink_id} へ送信できず破棄した" }
         end
       end
+      delivered
     end
 
     # 設定 GUI とトレイメニューから呼ぶ疎通確認用の送信。
@@ -126,6 +134,8 @@ module Notify
     # 件名と本文は呼び出し側から受け取る。
     # このアプリが利用者へ向けて作る文言であり、選択言語で出す必要がある（issue #4）。
     # 辞書は runtime 側にあり、ここから参照すると層が逆さになる。
+    #
+    # 履歴には載せない。利用者が自分で送ったものであり、見逃した通知ではない。
     def send_test(settings : ::Config::Resolved, title : String, body : String,
                   source_id : String = "windows") : Nil
       builder = @builders[source_id]? || @builders.first_value?

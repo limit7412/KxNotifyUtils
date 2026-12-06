@@ -300,5 +300,18 @@
   "status.system_health.stopped": "not monitoring",
   "status.system_health.memory": "Memory {value}%",
   "status.system_health.gpu": "GPU {temperature}°C (limit {limit}°C, margin {margin}°C, fan {fan}%)",
-  "status.system_health.gpu_unavailable": "GPU values are unavailable"
+  "status.system_health.gpu_unavailable": "GPU values are unavailable",
+  "tray.menu.history": "Notification history",
+  "history.window_title": "KxNotifyUtils Notification History",
+  "history.note": "Shows up to {count} relayed notifications, newest first.\nThe history is not saved and is cleared when KxNotifyUtils exits.",
+  "history.column.time": "Time",
+  "history.column.app": "App",
+  "history.column.title": "Title",
+  "history.column.body": "Body",
+  "history.column.outcome": "Result",
+  "history.outcome.delivered": "Sent",
+  "history.outcome.dropped": "Not sent",
+  "history.empty": "No notifications have been relayed yet.",
+  "history.select_hint": "Select a notification in the list to show its full text here.",
+  "history.clear": "Clear history"
 }

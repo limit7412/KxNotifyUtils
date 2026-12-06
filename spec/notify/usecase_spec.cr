@@ -224,4 +224,77 @@ describe Notify::RelayUsecase do
 
     usecase.observed_apps["com.squirrel.Discord.Discord"].should eq "Discord"
   end
+
+  describe "履歴" do
+    it "中継した通知を、整形前の件名と本文で記録する" do
+      source = Fakes::Source.new("windows", [[incoming]])
+      sink = Fakes::Sink.new("xsoverlay")
+      usecase = build_usecase([source.as(Notify::SourceRepository)], [sink.as(Notify::PostRepository)])
+
+      usecase.tick
+
+      entry = usecase.history.entries.first
+      entry.app_name.should eq "Discord"
+      entry.title.should eq "件名"
+      entry.body.should eq "本文"
+      entry.outcome.should eq Notify::History::Outcome::Delivered
+    end
+
+    it "どの通知先も受け取らなかった通知は、送信できなかったものとして記録する" do
+      source = Fakes::Source.new("windows", [[incoming]])
+      sink = Fakes::Sink.new("xsoverlay")
+      sink.fail = true
+      usecase = build_usecase([source.as(Notify::SourceRepository)], [sink.as(Notify::PostRepository)])
+
+      usecase.tick
+
+      usecase.history.entries.first.outcome.should eq Notify::History::Outcome::Dropped
+    end
+
+    it "通知先の 1 つでも受け取れば送信済みとして記録する" do
+      source = Fakes::Source.new("windows", [[incoming]])
+      broken = Fakes::Sink.new("broken")
+      broken.fail = true
+      healthy = Fakes::Sink.new("xsoverlay")
+      usecase = build_usecase(
+        [source.as(Notify::SourceRepository)],
+        [broken.as(Notify::PostRepository), healthy.as(Notify::PostRepository)],
+      )
+
+      usecase.tick
+
+      usecase.history.entries.first.outcome.should eq Notify::History::Outcome::Delivered
+    end
+
+    it "フィルタで除外した通知は記録しない" do
+      config = Config::Root.from_json(%({"filter": {"mode": "whitelist", "apps": []}}))
+      source = Fakes::Source.new("windows", [[incoming]])
+      usecase = build_usecase([source.as(Notify::SourceRepository)], [] of Notify::PostRepository, config)
+
+      usecase.tick
+
+      usecase.history.empty?.should be_true
+    end
+
+    it "一時停止している間の通知は記録しない" do
+      source = Fakes::Source.new("windows", [[incoming]])
+      sink = Fakes::Sink.new("xsoverlay")
+      usecase = build_usecase([source.as(Notify::SourceRepository)], [sink.as(Notify::PostRepository)])
+      usecase.paused = true
+
+      usecase.tick
+
+      usecase.history.empty?.should be_true
+    end
+
+    it "テスト通知は記録しない" do
+      sink = Fakes::Sink.new("xsoverlay")
+      usecase = build_usecase([] of Notify::SourceRepository, [sink.as(Notify::PostRepository)])
+
+      usecase.send_test(Config::Root.default.defaults.to_resolved, "テスト", "本文")
+
+      sink.sent.size.should eq 1
+      usecase.history.empty?.should be_true
+    end
+  end
 end
