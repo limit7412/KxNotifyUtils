@@ -166,6 +166,16 @@ describe Dashboard::View do
     cut.size.should be < long.size
   end
 
+  it "とても長い件名でも、測る回数は件名の長さに比例しない" do
+    at = Time.local(2026, 12, 6, 21, 34, 0)
+    long = "あ" * 200_000
+    elapsed = Time.measure do
+      texts = rendered(dashboard_snapshot(recent: [Dashboard::RecentEntry.new(at, long, Dashboard::RecentEntry::Origin::Pc)]))
+      texts.find!(&.starts_with?("あ")).should end_with("…")
+    end
+    elapsed.should be < 2.seconds
+  end
+
   it "枠に入り切らない行は描かない" do
     at = Time.local(2026, 12, 6, 21, 34, 0)
     entries = Array.new(20) { |index| Dashboard::RecentEntry.new(at, "通知 #{index}", Dashboard::RecentEntry::Origin::Pc) }

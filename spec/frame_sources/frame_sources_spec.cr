@@ -225,18 +225,18 @@ describe FrameSources::Runner do
   it "PC 版がつないでいなければ、障害検知の通知を自分で出す" do
     sink = RecordingSink.new
     status = StubStatusSource.new
-    status.pending = [Notify::Incoming.new("service_status", "vrchat", "VRChat", "VRChat: 障害", "一部で障害が発生しています")]
+    status.pending = [Notify::Incoming.new("service_status", "vrchat", "VRChat", "一部障害", "一部で障害が発生しています")]
     runner = runner_with(sink, status: status)
 
     runner.suppressing?.should be_false
     runner.tick
-    sink.messages.map(&.title).should eq ["VRChat: 障害"]
+    sink.messages.map(&.title).should eq ["VRChat: 一部障害"]
   end
 
   it "PC 版がつないでいる間は、配信を読み続けたうえで通知を出さない" do
     sink = RecordingSink.new
     status = StubStatusSource.new
-    status.pending = [Notify::Incoming.new("service_status", "vrchat", "VRChat", "VRChat: 障害", "一部で障害が発生しています")]
+    status.pending = [Notify::Incoming.new("service_status", "vrchat", "VRChat", "一部障害", "一部で障害が発生しています")]
     runner = runner_with(sink, status: status, pc_connected: true)
 
     runner.suppressing?.should be_true

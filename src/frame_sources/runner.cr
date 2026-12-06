@@ -95,7 +95,12 @@ module FrameSources
         Log.info { "PC 版が接続しているため、障害検知の通知 #{incoming.size} 件を PC 版に任せる" }
         return
       end
-      incoming.each { |item| send(item.title, item.body, item.icon || Notify::Icon.builtin("warning")) }
+      # 題名にはサービスの名前を前置きする。
+      # 配信の題名は「一部障害」「復旧」といった状態だけで、どのサービスのことかは app_name にある。
+      # PC 版の既定の題名（{app_name}: {title}）と同じ形にする。
+      incoming.each do |item|
+        send("#{item.app_name}: #{item.title}", item.body, item.icon || Notify::Icon.builtin("warning"))
+      end
     end
 
     private def send(title : String, body : String, icon : Notify::Icon) : Nil
