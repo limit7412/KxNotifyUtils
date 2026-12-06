@@ -196,6 +196,36 @@ describe FrameSources::Runner do
     runner.battery_reading.should eq discharging(15)
   end
 
+  it "障害検知を差し替えても、知らせ済みの残量をもう一度は知らせない" do
+    sink = RecordingSink.new
+    runner = runner_with(sink, battery: monitor_with(StubBatteryReader.new(discharging(15))), status: StubStatusSource.new)
+    now = Time.instant
+    runner.tick(now)
+    sink.messages.size.should eq 1
+
+    replaced = StubStatusSource.new
+    runner.status = replaced
+    runner.tick(now + 2.minutes)
+    sink.messages.size.should eq 1
+    replaced.polls.should be > 0
+
+    runner.status = nil
+    runner.suppressing?.should be_false
+  end
+
+  it "バッテリーの監視を差し替えると、新しいしきい値ですぐに確かめる" do
+    reader = StubBatteryReader.new(discharging(25))
+    sink = RecordingSink.new
+    runner = runner_with(sink, battery: monitor_with(reader))
+    now = Time.instant
+    runner.tick(now)
+    sink.messages.should be_empty
+
+    runner.battery = monitor_with(reader, low: 30)
+    runner.tick(now + 1.second)
+    sink.messages.size.should eq 1
+  end
+
   it "バッテリーは決めた間隔でだけ読む" do
     reader = StubBatteryReader.new(discharging(50))
     sink = RecordingSink.new

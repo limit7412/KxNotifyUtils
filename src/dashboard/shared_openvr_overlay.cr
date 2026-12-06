@@ -1,5 +1,6 @@
 require "log"
 require "./openvr_ffi"
+require "./overlay_pointer"
 require "./overlay_repository"
 require "./texture_uploader"
 
@@ -117,6 +118,18 @@ module Dashboard
 
       call = Proc(UInt64, Void*, UInt32, UInt32, UInt32, Int32).new(@overlay.value.set_overlay_raw, Pointer(Void).null)
       check("SetOverlayRaw", call.call(@thumbnail, pixels.to_unsafe.as(Void*), width.to_u32, height.to_u32, 4_u32))
+    end
+
+    def enable_pointer(handle : UInt64, width : Int32, height : Int32) : Bool
+      return false unless opened?
+
+      check("SetOverlayInputMethod / SetOverlayMouseScale", OverlayPointer.enable(@overlay, handle, width, height))
+    end
+
+    def clicks(handle : UInt64, height : Int32) : Array(Click)
+      return [] of Click unless opened?
+
+      OverlayPointer.clicks(@overlay, handle, height)
     end
 
     def visible?(handle : UInt64) : Bool

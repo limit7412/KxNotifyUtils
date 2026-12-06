@@ -6,7 +6,9 @@ module Dashboard
   #
   # 描くだけで状態は持たない。同じ入力からは同じ画面ができる。
   # Frame 版と PC 版が同じものを使う。版ごとの違いは Snapshot の中身（札と行）だけにある。
-  # 押せる場所は無い。見るだけの画面であり、設定は設定ファイルと PC 版の設定ウィンドウから変える。
+  #
+  # ページは 2 つある。状態のページと、設定のページ（view_settings.cr）である。
+  # 描くのと同時に、押せる場所の一覧を返す。押されたときの処理は usecase.cr が行う。
   class View
     WIDTH  = 1024
     HEIGHT =  640
@@ -52,11 +54,18 @@ module Dashboard
       @translate.call(key, vars)
     end
 
-    def render(canvas : Canvas, snapshot : Snapshot) : Nil
+    def render(canvas : Canvas, snapshot : Snapshot, page : Page = Page::Status) : Array(Hit)
       canvas.clear(BACKGROUND)
-      header(canvas, snapshot)
-      cards(canvas, snapshot)
-      recent(canvas, snapshot)
+      hits = [] of Hit
+      # 設定の項目が無いのに設定のページを頼まれたら、状態のページを出す。戻るボタンしか無い画面になる。
+      if page.settings? && !snapshot.settings.empty?
+        settings_page(canvas, snapshot, hits)
+      else
+        header(canvas, snapshot, hits)
+        cards(canvas, snapshot)
+        recent(canvas, snapshot)
+      end
+      hits
     end
 
     private def color(tone : Tone) : Color
@@ -69,9 +78,14 @@ module Dashboard
       end
     end
 
-    private def header(canvas : Canvas, snapshot : Snapshot) : Nil
+    private def header(canvas : Canvas, snapshot : Snapshot, hits : Array(Hit)) : Nil
       canvas.text(MARGIN, 44.0, "KxNotifyUtils", TITLE_SIZE, TEXT, bold: true)
-      canvas.text(WIDTH - MARGIN, 44.0, t("dashboard.version", {"version" => snapshot.version}), SMALL_SIZE, MUTED, align: Align::Right)
+      right = WIDTH - MARGIN
+      unless snapshot.settings.empty?
+        header_button(canvas, hits, t("dashboard.settings.open"), ACTION_OPEN_SETTINGS)
+        right -= HEADER_BUTTON_W + 16.0
+      end
+      canvas.text(right, 44.0, t("dashboard.version", {"version" => snapshot.version}), SMALL_SIZE, MUTED, align: Align::Right)
       canvas.line(MARGIN, 68.0, WIDTH - MARGIN, 68.0, LINE)
     end
 
@@ -160,3 +174,5 @@ module Dashboard
     end
   end
 end
+
+require "./view_settings"

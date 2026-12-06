@@ -76,24 +76,28 @@ src/
     battery.cr                       本体のバッテリーの読み取りと、知らせるときの判断
     runner.cr                        通知元を間隔ごとに確かめて送る。PC 版がつないでいる間の抑止
   dashboard/                       SteamVR のダッシュボードのタブ（Frame 版と PC 版の両方が使う）
-    models.cr                        画面へ出す内容（札と、直近の通知の行）
+    models.cr                        画面へ出す内容（札、直近の通知の行、設定の項目）と、押せる場所
     frame_presenter.cr               Frame 版の状態から画面へ出す内容を作る
     pc_presenter.cr                  PC 版の状態から画面へ出す内容を作る
-    view.cr                          内容から画面を描く
+    pc_settings.cr                   PC 版の設定画面に並べる項目
+    view.cr                          内容から状態のページを描き、押せる場所を返す
+    view_settings.cr                 設定のページと、ページを行き来するボタン
     icon.cr                          タブのアイコンを描く
     canvas.cr                        描画先の抽象
     cairo.cr                         libcairo を dlopen して描く Canvas 実装（Frame 版）
     gdiplus.cr                       GDI+ で描く Canvas 実装（PC 版）
     openvr_ffi.cr                    OpenVR の FnTable の宣言（IVRSystem、IVROverlay）
     overlay_repository.cr            タブを SteamVR へ出す手段の抽象
+    overlay_pointer.cr               レーザーで押された位置を IVROverlay から受け取る手順（両方の版が使う）
     openvr_overlay.cr                libopenvr_api.so を dlopen して呼ぶ実装（Frame 版）
     shared_openvr_overlay.cr         SteamVR 連携の接続を借りて呼ぶ実装（PC 版）
     texture_uploader.cr              画素を GPU のテクスチャへ載せる手段の抽象
     d3d11_texture.cr                 Direct3D 11 のテクスチャを書き換える実装（PC 版）
-    usecase.cr                       つなぎ直し、タブの作成、状態が変わったときの描き直し
+    usecase.cr                       つなぎ直し、タブの作成、状態が変わったときの描き直し、押された場所の処理
   frame/                           Frame 版の実行環境
     paths.cr                         設定、ログ、ユニットの置き場所（XDG）
     config.cr                        frame.json の型と読み書き
+    dashboard_settings.cr            Frame 版の設定画面に並べる項目と、その変え方
     cli.cr                           コマンドラインの解釈
     systemd.cr                       ユーザーユニットの書き出しと登録
     updater.cr                       実行ファイルの置き換えによる更新

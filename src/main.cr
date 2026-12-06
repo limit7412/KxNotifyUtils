@@ -7,6 +7,7 @@ require "./config/usecase"
 require "./dashboard/d3d11_texture"
 require "./dashboard/gdiplus"
 require "./dashboard/pc_presenter"
+require "./dashboard/pc_settings"
 require "./dashboard/shared_openvr_overlay"
 require "./dashboard/usecase"
 require "./error/usecase"
@@ -239,6 +240,7 @@ module KxNotifyUtils
       @dashboard = nil.as(Dashboard::Usecase?)
       # タブの描画先。描き直すたびに作り直さず、1 つを使い回す。
       @dashboard_canvas = nil.as(Dashboard::GdiplusCanvas?)
+      @dashboard_changes = [] of {String, Int32}
       @stopping = false
     end
 
@@ -1460,9 +1462,80 @@ module KxNotifyUtils
           canvas.try(&.font_family=(font))
           canvas.as(Dashboard::Canvas?)
         end,
-        -> { presenter.snapshot(dashboard_state) },
+        -> { presenter.snapshot(dashboard_state).copy_with(settings: Dashboard::PcSettings.list(dashboard_settings, translate)) },
         -> { Dashboard::GdiplusCanvas.create(Dashboard::Icon::SIZE, Dashboard::Icon::SIZE).as(Dashboard::Canvas?) },
+        # 押された変更は溜めておき、画面の 1 拍を抜けてから反映する（step_dashboard）。
+        # 設定を反映すると通知先や通知元を作り直すので、描いている途中では行わない。
+        ->(key : String, direction : Int32) { @dashboard_changes << {key, direction}; nil },
       )
+    end
+
+    # ダッシュボードの設定画面に出す、いまの値。
+    private def dashboard_settings : Dashboard::PcSettingsState
+      root = @config.current
+      Dashboard::PcSettingsState.new(
+        relaying: !@relay.paused,
+        sleeping: !@sleep_reason.none?,
+        destination: xsoverlay_settings.destination.to_s.downcase,
+        windows: WinNotification::Settings.from_section(root.source(WinNotification::SOURCE_ID)).enabled,
+        service_status: ServiceStatus::Settings.from_section(root.source(ServiceStatus::SOURCE_ID)).enabled,
+        system_health: SystemHealth::Settings.from_section(root.source(SystemHealth::SOURCE_ID)).enabled,
+      )
+    end
+
+    # ダッシュボードの設定画面で押された変更を 1 つ反映する。
+    #
+    # 一時停止とおやすみモードは、トレイのメニューと同じ処理へ渡す。設定ファイルには残らない。
+    # 残りは設定ファイルへ書き、設定ウィンドウで保存したときと同じ経路で反映する。
+    private def change_from_dashboard(key : String, direction : Int32) : Nil
+      state = dashboard_settings
+      case key
+      when Dashboard::PcSettings::RELAYING
+        handle(Runtime::Tray::Command::TogglePause)
+      when Dashboard::PcSettings::SLEEPING
+        handle(state.sleeping ? Runtime::Tray::Command::StopSleep : Runtime::Tray::Command::StartSleep)
+      when Dashboard::PcSettings::DESTINATION
+        destination = Dashboard::PcSettings.next_destination(state.destination, direction)
+        save_from_dashboard(&.with_sink_values(XSOverlay::SINK_ID, {"destination" => JSON::Any.new(destination)}))
+      when Dashboard::PcSettings::WINDOWS
+        save_from_dashboard(&.with_source_values(WinNotification::SOURCE_ID, {"enabled" => JSON::Any.new(!state.windows)}))
+      when Dashboard::PcSettings::SERVICE_STATUS
+        save_from_dashboard(&.with_source_values(ServiceStatus::SOURCE_ID, {"enabled" => JSON::Any.new(!state.service_status)}))
+      when Dashboard::PcSettings::SYSTEM_HEALTH
+        save_from_dashboard(&.with_source_values(SystemHealth::SOURCE_ID, {"enabled" => JSON::Any.new(!state.system_health)}))
+      end
+    end
+
+    # 溜めてある変更を順に反映する。
+    # 反映で出た例外では、タブを止めない。設定を書けなかっただけなら、画面は元の値のまま使い続けられる。
+    private def apply_dashboard_changes : Nil
+      until @dashboard_changes.empty?
+        key, direction = @dashboard_changes.shift
+        begin
+          change_from_dashboard(key, direction)
+        rescue exception
+          Log.error(exception: exception) { "ダッシュボードからの設定の変更（#{key}）を反映できなかった" }
+        end
+      end
+    end
+
+    # ダッシュボードから変えた設定を保存して反映する。
+    private def save_from_dashboard(&block : ::Config::Root -> ::Config::Root) : Nil
+      if @config_handed_over
+        # 更新の適用中は、設定ファイルを新しい版へ引き渡してある。ここで書くと新しい版の読む内容と食い違う。
+        Log.warn { "更新の適用中のため、ダッシュボードからの設定の変更を見送った" }
+        return
+      end
+
+      # 設定ファイルへは、いまのファイルの内容に押された項目だけを載せて書く（Config::Usecase#change）。
+      written = @config.change { |root| block.call(root) }
+      if written
+        Log.info { "ダッシュボードから設定を変更した" }
+      else
+        Log.warn { "ダッシュボードから変えた設定を書き出せなかった。動作には反映してある" }
+      end
+      # 設定ウィンドウを開いていれば、変わった内容を映す。編集の途中なら、変更があったことだけを知らせる。
+      @settings_window.try(&.notify_external_change)
     end
 
     # ダッシュボードへ出す、いまの状態。
@@ -1522,6 +1595,7 @@ module KxNotifyUtils
     # 設定を保存するか読み込み直すと、組み立て直して試し直す。
     private def step_dashboard : Nil
       @dashboard.try(&.tick)
+      apply_dashboard_changes
     rescue exception
       Log.error(exception: exception) { "ダッシュボードの処理で例外が出たため、タブを止める" }
       @dashboard = nil
