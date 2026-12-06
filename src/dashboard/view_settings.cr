@@ -180,28 +180,51 @@ module Dashboard
     private def wrap(canvas : Canvas, text : String, size : Float64, width : Float64) : Array(String)
       lines = [] of String
       text.each_line do |paragraph|
-        rest = paragraph.chars
-        if rest.empty?
+        chars = paragraph.chars
+        if chars.empty?
           lines << ""
           next
         end
-        until rest.empty?
-          # 収まる最も長い先頭を二分探索で決める。
-          low = 1
-          high = rest.size
-          while low < high
-            middle = (low + high + 1) // 2
-            if canvas.text_width(rest.first(middle).join, size) <= width
-              low = middle
-            else
-              high = middle - 1
-            end
-          end
-          lines << rest.first(low).join
-          rest = rest.skip(low)
+        start = 0
+        while start < chars.size
+          count = wrap_count(canvas, chars, start, size, width)
+          lines << chars[start, count].join
+          start += count
         end
       end
       lines
+    end
+
+    # 最初に試す 1 行の字数。
+    WRAP_PROBE = 32
+
+    # chars の start から、幅に収まる最も長い字数を返す。1 字も収まらなくても 1 を返す。
+    #
+    # 測るのは 1 行に入る程度の字数だけにする。残りの全文を上限に探すと、改行の無い長い本文で、
+    # 行ごとに全文を測り直すことになり、長さの二乗の時間がかかる。
+    # 収まる間は試す字数を倍にし、収まらなくなったところで、その間を二分探索する。
+    private def wrap_count(canvas : Canvas, chars : Array(Char), start : Int32, size : Float64, width : Float64) : Int32
+      remaining = chars.size - start
+      fits = ->(count : Int32) { canvas.text_width(chars[start, count].join, size) <= width }
+
+      low = 1
+      high = Math.min(WRAP_PROBE, remaining)
+      while fits.call(high)
+        return remaining if high == remaining
+        low = high
+        high = Math.min(high * 2, remaining)
+      end
+
+      # low は収まる（1 は収まるものとして扱う）。high は収まらない。
+      while high - low > 1
+        middle = (low + high) // 2
+        if fits.call(middle)
+          low = middle
+        else
+          high = middle
+        end
+      end
+      low
     end
 
     # タブを横に並べる。PC 版の設定ウィンドウのタブと同じ順に並ぶ。

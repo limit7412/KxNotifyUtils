@@ -1544,7 +1544,8 @@ module KxNotifyUtils
           Dashboard::PcRecent.new(
             entry.at,
             Runtime::HistoryRows.app_label(entry),
-            Runtime::HistoryRows.single_line(entry.title),
+            # 件名は切り詰めずに渡す。一覧では画面が 1 行に収め、内容のページでは全文を出す。
+            entry.title,
             entry.outcome.delivered?,
             entry.body,
             entry.id,

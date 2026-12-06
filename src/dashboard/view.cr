@@ -157,11 +157,19 @@ module Dashboard
         canvas.text(MARGIN + 18.0, y + ROW_H / 2, row.at.to_s("%H:%M"), BODY_SIZE, MUTED)
         label, label_size = labels[index]
         canvas.text(MARGIN + 100.0, y + ROW_H / 2, label, label_size, color(row.label_tone))
-        text, size = fit(canvas, row.title, BODY_SIZE, WIDTH - MARGIN - title_left - 18.0)
+        text, size = fit(canvas, single_line(row.title), BODY_SIZE, WIDTH - MARGIN - title_left - 18.0)
         canvas.text(title_left, y + ROW_H / 2, text, size, TEXT)
         # 行のどこを押しても、その通知の内容を開く。
         hits << Hit.new(MARGIN, y, WIDTH - MARGIN * 2, ROW_H, "#{ACTION_ROW_PREFIX}#{row.key}") unless row.key.empty?
       end
+    end
+
+    # 件名を一覧の 1 行に出す形にする。改行は空白に替える。全文は内容のページで出す。
+    #
+    # 見るのは先頭だけにする。枠に入るのは MAX_FIT_CHARS 字よりずっと少ない。
+    private def single_line(text : String) : String
+      head = text.size > MAX_FIT_CHARS + 1 ? text[0, MAX_FIT_CHARS + 1] : text
+      head.includes?('\n') || head.includes?('\r') ? head.split(/\s*[\r\n]+\s*/).reject(&.empty?).join(" ") : head
     end
 
     # 枠に入り切る行の数。

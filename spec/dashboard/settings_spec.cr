@@ -42,6 +42,18 @@ module Dashboard
   end
 end
 
+# 測った字数を数える Canvas。
+module Dashboard
+  class CountingSpecCanvas < SettingsSpecCanvas
+    getter measured = 0_i64
+
+    def text_width(text : String, size : Float64, bold : Bool = false) : Float64
+      @measured += text.size
+      super
+    end
+  end
+end
+
 # 押された位置を外から積める、SteamVR の代わり。
 private class PointerOverlay < Dashboard::OverlayRepository
   getter? opened : Bool = false
@@ -1029,6 +1041,35 @@ describe "通知の内容のページ" do
     canvas.texts.should contain "新しいメッセージ"
     canvas.texts.should contain "最後の行"
     canvas.texts.select(&.starts_with?("あ")).join.should eq "あ" * 150
+  end
+
+  it "一覧では件名を 1 行にし、内容のページでは切らずにすべて出す" do
+    title = "一行目\n" + "長" * 300
+    rows = [detail_rows[0].copy_with(title: title)]
+    list = Dashboard::SettingsSpecCanvas.new
+    settings_view.render(list, detail_snapshot(rows))
+    list.texts.any?(&.starts_with?("一行目 長")).should be_true
+
+    page = Dashboard::SettingsSpecCanvas.new
+    settings_view.render(page, detail_snapshot(rows), Dashboard::Page::Detail, detail: rows[0])
+    page.texts.should contain "一行目"
+    page.texts.select(&.starts_with?("長")).join.should eq "長" * 300
+  end
+
+  it "改行の無い長い本文でも、測る字数は本文の長さに比例する程度に収まる" do
+    canvas = Dashboard::CountingSpecCanvas.new
+    body = "あ" * 20_000
+    row = detail_rows[0].copy_with(body: body)
+    view = settings_view
+    sheets = view.detail_sheet_count(canvas, row)
+    # 1 行ごとに残りの全文を測ると、測る字数は本文の長さの二乗に近づく（この長さなら億の桁になる）。
+    canvas.measured.should be < body.size * 40
+
+    # 枚を送っても、折り返し直さない。
+    before = canvas.measured
+    view.render(canvas, detail_snapshot, Dashboard::Page::Detail, nil, sheets - 1, "", row)
+    (canvas.measured - before).should be < 2_000
+    canvas.texts.select(&.starts_with?("あ")).should_not be_empty
   end
 
   it "本文が無い通知では、無いことを出す" do

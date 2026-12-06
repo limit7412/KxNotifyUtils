@@ -58,7 +58,20 @@ module Dashboard
     private record DetailLine, text : String, bold : Bool = false, muted : Bool = false, gap : Bool = false
 
     # 件名と本文を折り返し、1 画面に収まる枚へ分ける。枚は必ず 1 枚以上ある。
+    #
+    # 分けた結果は通知ごとに覚えておく。枚を送るたびと、1 秒ごとの描き直しのたびに、長い本文を折り返し直さない。
     private def detail_sheets(canvas : Canvas, row : Row) : Array(Array(DetailLine))
+      cached = @detail_cache
+      return cached[1] if cached && cached[0] == row
+
+      sheets = build_detail_sheets(canvas, row)
+      @detail_cache = {row, sheets}
+      sheets
+    end
+
+    @detail_cache : {Row, Array(Array(DetailLine))}?
+
+    private def build_detail_sheets(canvas : Canvas, row : Row) : Array(Array(DetailLine))
       width = WIDTH - MARGIN * 2 - 8.0
       lines = wrap(canvas, row.title, BODY_SIZE, width).map { |text| DetailLine.new(text, bold: true) }
       lines << DetailLine.new("", gap: true)
