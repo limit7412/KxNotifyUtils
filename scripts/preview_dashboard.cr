@@ -137,6 +137,7 @@ Runtime::I18n::LOCALES.each_key do |code|
   # Frame 版も、ルールを 1 件足した状態を描く。
   frame_hooks = Frame::DashboardSettings::Hooks.new
   frame_hooks.observed_apps = -> { {"vesktop" => "Vesktop", "org.kde.kdeconnect.daemon" => "KDE Connect"} }
+  frame_hooks.autostart = -> { true.as(Bool?) }
   frame_hooks.desktop_status = -> { Runtime::I18n.t("dashboard.settings.frame.desktop_status.serving") }
   frame_config = Frame::Config.new
   frame_form = Frame::DashboardSettings.new(

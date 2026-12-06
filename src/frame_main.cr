@@ -4,6 +4,7 @@ require "socket"
 require "./frame/cli"
 require "./frame/config"
 require "./frame/dashboard_settings"
+require "./frame/desktop_entry"
 require "./frame/paths"
 require "./frame/systemd"
 require "./frame/updater"
@@ -85,6 +86,7 @@ module KxNotifyUtilsFrame
         return 1
       end
 
+      write_desktop_entry
       upstream = KxNotifyUtilsFrame.upstream(config)
       recent = Dashboard::Recent.new
       # 中継のサーバと通知元は、ダッシュボードから設定を変えると作り直す。
@@ -205,6 +207,18 @@ module KxNotifyUtilsFrame
       fresh.first?.try(&.id) || last
     end
 
+    # VR のメニューの「プログラムを起動」に出す .desktop を、無いか古ければ書き出す。
+    #
+    # `install` も書き出すが、自動更新は `install` を通らずに実行ファイルを置き換えて常駐を起動し直す。
+    # .desktop より前の版から上げた環境にも、置き換えた版が起動した時点で入るようにする。
+    # `install` を経ずに `run` を直接起動した環境（開発中など）には書かない。
+    private def write_desktop_entry : Nil
+      return unless Frame::Systemd.installed?
+      Frame::DesktopEntry.write(Frame::Paths.executable_path)
+    rescue exception : ArgumentError | File::Error
+      Log.warn(exception: exception) { ".desktop を書き出せなかった" }
+    end
+
     # ダッシュボードの設定画面を組み立てる。
     private def build_settings(parts : Parts, core : Core, translate, upstream, pc_connected : -> Bool, recent) : Frame::DashboardSettings
       hooks = Frame::DashboardSettings::Hooks.new
@@ -234,6 +248,19 @@ module KxNotifyUtilsFrame
           ends = core.sleep.start_manual
           Log.info { "おやすみモードを始めた（#{ends.to_s("%H:%M")} まで）" }
         end
+      end
+      hooks.autostart = -> { Frame::Systemd.installed? ? Frame::Systemd.autostart_enabled?.as(Bool?) : nil.as(Bool?) }
+      hooks.on_set_autostart = ->(enabled : Bool) do
+        changed = Frame::Systemd.set_autostart(enabled)
+        Log.info { "設定画面から自動起動を#{enabled ? "有効" : "無効"}にした" } if changed
+        changed
+      end
+      # 終了コード 0 で終える。ユニットは Restart=on-failure なので、systemd は起動し直さない。
+      # systemctl stop を呼ばないのは、ユニットを経ずに `run` を起動した場合にも同じように終えるためである。
+      hooks.on_quit = -> do
+        Log.info { "設定画面から常駐を終える" }
+        @stop.send(nil) rescue nil
+        nil
       end
       hooks.on_send_test = ->(resolved : ::Config::Resolved) do
         core.relay.send_test(
@@ -502,6 +529,8 @@ module KxNotifyUtilsFrame
       end
 
       puts t("frame.install.done")
+      Frame::DesktopEntry.write(Frame::Paths.executable_path)
+      puts t("frame.install.desktop_entry", {"path" => Frame::Paths.desktop_entry_path})
       print_token(config)
       0
     rescue exception : ArgumentError | File::Error
@@ -512,6 +541,8 @@ module KxNotifyUtilsFrame
     # ユニットを止めて消す。設定と実行ファイルは残す。消し方は案内する。
     def uninstall : Int32
       Frame::Systemd.uninstall
+      # 一覧の項目は、ユニットの解除に失敗しても消す。残すと、選んでも起動できない項目が並ぶ。
+      Frame::DesktopEntry.delete
       puts t("frame.uninstall.done", {
         "executable" => Frame::Paths.executable_path,
         "config"     => Frame::Paths.config_directory,
@@ -528,6 +559,9 @@ module KxNotifyUtilsFrame
       puts t("frame.status.version", {"version" => VERSION})
       puts t(Frame::Systemd.installed? ? "frame.status.installed" : "frame.status.not_installed")
       puts t(systemctl.active? ? "frame.status.active" : "frame.status.inactive")
+      if Frame::Systemd.installed?
+        puts t(Frame::Systemd.autostart_enabled? ? "frame.autostart.current.on" : "frame.autostart.current.off")
+      end
       puts t("frame.status.relay", {
         "port"  => config.relay.port.to_s,
         "state" => t(config.relay.enabled ? "frame.status.enabled" : "frame.status.disabled"),
@@ -538,6 +572,61 @@ module KxNotifyUtilsFrame
         "port" => config.xsoverlay.websocket_port.to_s,
       })
       0
+    end
+
+    # 常駐のユニットを起動する。設定画面から終了した常駐と、自動起動を切った常駐を戻すときに使う。
+    # 既に動いていれば systemd は何もしない。
+    def start : Int32
+      return not_installed unless Frame::Systemd.installed?
+      if Frame::Systemd.start
+        puts t("frame.service.started")
+        0
+      else
+        STDERR.puts t("frame.service.start_failed")
+        1
+      end
+    end
+
+    # 常駐のユニットを止める。自動起動の設定は変えない。
+    def stop : Int32
+      return not_installed unless Frame::Systemd.installed?
+      if Frame::Systemd.stop
+        puts t("frame.service.stopped")
+        0
+      else
+        STDERR.puts t("frame.service.stop_failed")
+        1
+      end
+    end
+
+    # 自動起動の状態を見せる。target（on、off）を渡せばそちらへ切り替える。
+    #
+    # 状態は systemd のユニットの enable そのもので、設定ファイルには持たない。
+    # 切り替えても今の常駐は起動も停止もしない。
+    def autostart(target : String?) : Int32
+      return not_installed unless Frame::Systemd.installed?
+      current = Frame::Systemd.autostart_enabled?
+      unless target
+        puts t(current ? "frame.autostart.current.on" : "frame.autostart.current.off")
+        return 0
+      end
+
+      enabled = target == "on"
+      if enabled == current
+        puts t(current ? "frame.autostart.unchanged.on" : "frame.autostart.unchanged.off")
+        return 0
+      end
+      unless Frame::Systemd.set_autostart(enabled)
+        STDERR.puts t("frame.autostart.failed")
+        return 1
+      end
+      puts t(enabled ? "frame.autostart.changed.on" : "frame.autostart.changed.off")
+      0
+    end
+
+    private def not_installed : Int32
+      STDERR.puts t("frame.service.not_installed")
+      1
     end
 
     # 共有トークンを表示する。reset なら作り直し、常駐が動いていれば起動し直す。
@@ -649,6 +738,9 @@ module KxNotifyUtilsFrame
     in .status?    then Tool.new.status
     in .token?     then Tool.new.token(parsed.flag)
     in .update?    then Tool.new.update(parsed.flag)
+    in .start?     then Tool.new.start
+    in .stop?      then Tool.new.stop
+    in .autostart? then Tool.new.autostart(parsed.target)
     in .version?
       puts VERSION
       0

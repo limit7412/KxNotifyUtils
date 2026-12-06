@@ -529,6 +529,62 @@ describe Frame::DashboardSettings do
     ]
   end
 
+  it "自動起動の入切は、保存を待たずに切り替える" do
+    enabled = true.as(Bool?)
+    asked = [] of Bool
+    hooks = Frame::DashboardSettings::Hooks.new
+    hooks.autostart = -> { enabled }
+    hooks.on_set_autostart = ->(target : Bool) { asked << target; enabled = target; true }
+    form = frame_form(-> { Frame::Config.new }, hooks: hooks)
+
+    frame_row(form, "runtime.autostart").on.should be_true
+    form.press("runtime.autostart", 0)
+    asked.should eq [false]
+    frame_row(form, "runtime.autostart").on.should be_false
+    # 設定ファイルの項目ではないので、保存していない変更にはならない。
+    form.bar.dirty.should be_false
+
+    hooks.on_set_autostart = ->(_target : Bool) { false }
+    form.press("runtime.autostart", 0)
+    form.bar.message.should eq Runtime::I18n.t("dashboard.settings.frame.autostart_failed")
+  end
+
+  it "ユニットとして入っていなければ、自動起動は押せず、理由を出す" do
+    asked = [] of Bool
+    hooks = Frame::DashboardSettings::Hooks.new
+    hooks.on_set_autostart = ->(target : Bool) { asked << target; true }
+    form = frame_form(-> { Frame::Config.new }, hooks: hooks)
+
+    frame_row(form, "runtime.autostart").on.should be_false
+    form.press("runtime.autostart", 0)
+    asked.should be_empty
+    general = form.tabs.find!(&.key.==("general"))
+    general.settings.map(&.label).should contain Runtime::I18n.t("dashboard.settings.frame.autostart_not_installed")
+  end
+
+  it "終了は、続けて 2 回押したときだけ行う" do
+    quits = 0
+    hooks = Frame::DashboardSettings::Hooks.new
+    hooks.on_quit = -> { quits += 1; nil }
+    form = frame_form(-> { Frame::Config.new }, hooks: hooks)
+
+    frame_row(form, "runtime.quit").label.should eq Runtime::I18n.t("dashboard.settings.frame.quit")
+    form.press("runtime.quit", 0)
+    quits.should eq 0
+    frame_row(form, "runtime.quit").label.should eq Runtime::I18n.t("dashboard.settings.frame.quit_confirm")
+    form.bar.message.should eq Runtime::I18n.t("dashboard.settings.frame.quit_note")
+
+    # ほかを押したら、押す前へ戻す。
+    form.press("update.auto_update", 0)
+    frame_row(form, "runtime.quit").label.should eq Runtime::I18n.t("dashboard.settings.frame.quit")
+    form.press("runtime.quit", 0)
+    quits.should eq 0
+
+    form.press("runtime.quit", 0)
+    quits.should eq 1
+    form.bar.message.should eq Runtime::I18n.t("dashboard.settings.frame.quitting")
+  end
+
   it "いまの値を並べる" do
     config = Frame::Config.new
     config.battery.low_percent = 25

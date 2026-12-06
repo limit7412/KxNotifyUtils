@@ -11,6 +11,24 @@ describe Frame::CLI do
     Frame::CLI.parse(["--version"]).command.should eq Frame::CLI::Command::Version
   end
 
+  it "start と stop を読む" do
+    Frame::CLI.parse(["start"]).command.should eq Frame::CLI::Command::Start
+    Frame::CLI.parse(["stop"]).command.should eq Frame::CLI::Command::Stop
+    Frame::CLI.parse(["stop", "now"]).error.should eq "frame.cli.unexpected_argument"
+  end
+
+  it "autostart は、引数が無ければ状態を見せ、on か off なら切り替える" do
+    shown = Frame::CLI.parse(["autostart"])
+    shown.command.should eq Frame::CLI::Command::Autostart
+    shown.target.should be_nil
+    shown.error.should be_nil
+
+    Frame::CLI.parse(["autostart", "on"]).target.should eq "on"
+    Frame::CLI.parse(["autostart", "off"]).target.should eq "off"
+    Frame::CLI.parse(["autostart", "yes"]).error.should eq "frame.cli.autostart_usage"
+    Frame::CLI.parse(["autostart", "on", "off"]).error.should eq "frame.cli.autostart_usage"
+  end
+
   it "引数を取らないコマンドに引数が付いていれば誤りにする" do
     Frame::CLI.parse(["run", "now"]).error.should eq "frame.cli.unexpected_argument"
   end

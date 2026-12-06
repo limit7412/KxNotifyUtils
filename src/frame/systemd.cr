@@ -40,10 +40,11 @@ module Frame
     # systemctl --user の呼び出し。spec では差し替えて呼び出しを記録する。
     class Systemctl
       # 呼び出しが成功したら true を返す。出力はそのまま利用者へ見せる。
-      def run(arguments : Array(String)) : Bool
-        Process.run(
-          "systemctl", ["--user"] + arguments,
-          output: Process::Redirect::Inherit, error: Process::Redirect::Inherit).success?
+      #
+      # quiet が真なら出力を捨てる。失敗しても構わない呼び出し（reset-failed）の警告を見せないために使う。
+      def run(arguments : Array(String), quiet : Bool = false) : Bool
+        redirect = quiet ? Process::Redirect::Close : Process::Redirect::Inherit
+        Process.run("systemctl", ["--user"] + arguments, output: redirect, error: redirect).success?
       rescue exception : File::NotFoundError | IO::Error
         Log.error { "systemctl を呼べなかった: #{exception.message}" }
         false
@@ -60,6 +61,37 @@ module Frame
     # 常駐のユニットが書き出されているか。
     def self.installed?(directory : String = Paths.systemd_directory) : Bool
       File.exists?(File.join(directory, UNIT_NAME))
+    end
+
+    # 自動起動が有効か。`systemctl --user enable` が置くリンクがあるかで見る。
+    #
+    # systemctl is-enabled を呼ばずにリンクを見るのは、設定画面が状態を描くたびに読み直すためである。
+    # そのたびにプロセスを起こすのは重い。ユニットの WantedBy は default.target なので、リンクはその .wants に置かれる。
+    def self.autostart_enabled?(directory : String = Paths.systemd_directory) : Bool
+      link = File.join(directory, "default.target.wants", UNIT_NAME)
+      !File.info?(link, follow_symlinks: false).nil?
+    end
+
+    # 自動起動を切り替える。enable と disable はユニットの起動と停止をしないので、今の常駐はそのまま動き続ける。
+    #
+    # 自動更新のタイマーは切り替えない。タイマーから起きた更新は、常駐が動いていなければ置き換えるだけで起動しない。
+    # 自動起動を切っても、更新が常駐を勝手に起こすことは無い。
+    def self.set_autostart(enabled : Bool, systemctl : Systemctl = Systemctl.new) : Bool
+      systemctl.run([enabled ? "enable" : "disable", "--quiet", UNIT_NAME])
+    end
+
+    # 常駐を起動する。起動の回数の制限に掛かっていれば、それを解いてから起動する。
+    #
+    # reset-failed は、ユニットが読み込まれていなければ「not loaded」と失敗する。
+    # 自動起動を切って Frame を起動し直した後がそうであり、起動には差し支えないので、出力を捨てて結果も見ない。
+    def self.start(systemctl : Systemctl = Systemctl.new) : Bool
+      systemctl.run(["reset-failed", UNIT_NAME], quiet: true)
+      systemctl.run(["start", UNIT_NAME])
+    end
+
+    # 常駐を止める。止めた常駐は、次にログインするまで（自動起動が有効なら）か `start` まで動かない。
+    def self.stop(systemctl : Systemctl = Systemctl.new) : Bool
+      systemctl.run(["stop", UNIT_NAME])
     end
 
     # ユニットを書き出して有効にし、起動する。自動更新のタイマーも有効にする。
