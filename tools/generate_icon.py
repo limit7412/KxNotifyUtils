@@ -5,16 +5,35 @@
 Windows Vista 以降は PNG エントリの ICO を読めるため、この形式で足りる。
 生成物はリポジトリに含めるので、通常のビルドでこのスクリプトを走らせる必要はない。
 """
+import math
 import struct
 import zlib
 
 SIZES = [16, 24, 32, 48, 64, 128, 256]
 
-BACKGROUND = (0x1F, 0x2A, 0x37, 0xFF)
-ACCENT = (0x4C, 0x9A, 0xFF, 0xFF)
-GLYPH = (0xFF, 0xFF, 0xFF, 0xFF)
+# 地と印の色、余白と丸み、線の太さは、ダッシュボードのタブのアイコン（src/dashboard/icon.cr）と揃える。
+# どちらも KxFrameControllerManager のタブのアイコンと同じ値である。
+BACKGROUND = (0x1F, 0x23, 0x2B, 0xFF)
+GLYPH = (0x5A, 0xA9, 0xFF, 0xFF)
 
 SS = 4  # スーパーサンプリングの倍率
+
+# 以下は一辺に対する比で、src/dashboard/icon.cr の同じ名前の値と揃える。
+INSET = 0.06
+CORNER = 0.2
+STROKE = 0.08
+DOME_Y = -0.03
+DOME_RADIUS = 0.19
+RIM_Y = 0.17
+RIM_HALF = 0.31
+FLARE = 0.05
+KNOB_LENGTH = 0.09
+CLAPPER_RADIUS = 0.055
+OVERLAP = 0.01
+
+# この大きさ以下では線を太くする。トレイの 16 画素では、元の太さの線は 1 画素強しかなく、かすれて見える。
+SMALL_SIZE = 24
+SMALL_STROKE = 0.11
 
 
 def blend(dst, src):
@@ -32,32 +51,48 @@ def rounded_rect(x, y, w, h, radius, px, py):
     )
 
 
+def on_segment(x, y, x1, y1, x2, y2, half):
+    """端を丸めない線分の上にあるか。"""
+    dx, dy = x2 - x1, y2 - y1
+    length = math.hypot(dx, dy)
+    along = ((x - x1) * dx + (y - y1) * dy) / length
+    across = abs((x - x1) * dy - (y - y1) * dx) / length
+    return 0 <= along <= length and across <= half
+
+
 def bell(px, py, size):
-    """ベルの形。本体は下すぼまりの釣鐘、下に受け皿と振り子を置く。"""
+    """ベルの形。丸い頭と裾の広がる両側の線、受け皿、つまみ、振り子を同じ太さの線で描く。"""
     x = (px - size / 2) / size
     y = (py - size / 2) / size
+    stroke = SMALL_STROKE if size <= SMALL_SIZE else STROKE
+    half = stroke / 2
 
-    # 釣鐘の本体
-    if -0.24 <= y <= 0.12:
-        t = (y + 0.24) / 0.36
-        half = 0.10 + 0.20 * (t ** 1.5)
-        if abs(x) <= half:
-            return True
-    # 上のつまみ
-    if (x ** 2 + (y + 0.28) ** 2) <= 0.045 ** 2:
+    # 丸い頭。上半分の円弧である。
+    if y <= DOME_Y and abs(math.hypot(x, y - DOME_Y) - DOME_RADIUS) <= half:
         return True
+    # 両側の線
+    for side in (-1, 1):
+        if on_segment(x, y, side * DOME_RADIUS, DOME_Y - OVERLAP, side * (DOME_RADIUS + FLARE), RIM_Y, half):
+            return True
     # 受け皿
-    if 0.12 <= y <= 0.17 and abs(x) <= 0.34:
+    if abs(y - RIM_Y) <= half and abs(x) <= RIM_HALF:
+        return True
+    # 上のつまみ
+    top = DOME_Y - DOME_RADIUS
+    if top - KNOB_LENGTH <= y <= top and abs(x) <= half:
         return True
     # 振り子
-    if (x ** 2 + (y - 0.24) ** 2) <= 0.07 ** 2:
+    clapper_y = RIM_Y + half + CLAPPER_RADIUS - OVERLAP * 2
+    if x ** 2 + (y - clapper_y) ** 2 <= CLAPPER_RADIUS ** 2:
         return True
     return False
 
 
 def render(size):
-    pixels = [[BACKGROUND for _ in range(size)] for _ in range(size)]
-    radius = size * 0.22
+    pixels = [[(0, 0, 0, 0) for _ in range(size)] for _ in range(size)]
+    inset = size * INSET
+    side = size - inset * 2
+    radius = size * CORNER
 
     for py in range(size):
         for px in range(size):
@@ -67,18 +102,15 @@ def render(size):
                 for sx in range(SS):
                     fx = px + (sx + 0.5) / SS
                     fy = py + (sy + 0.5) / SS
-                    if rounded_rect(0, 0, size, size, radius, fx, fy):
+                    if rounded_rect(inset, inset, side, side, radius, fx, fy):
                         inside += 1
                         if bell(fx, fy, size):
                             glyph += 1
             total = SS * SS
             if inside == 0:
-                pixels[py][px] = (0, 0, 0, 0)
                 continue
 
-            base = blend((0, 0, 0, 0), BACKGROUND[:3] + (int(255 * inside / total),))
-            accent_strength = 1.0 - py / size
-            base = blend(base, ACCENT[:3] + (int(70 * accent_strength),))
+            base = BACKGROUND
             if glyph:
                 base = blend(base, GLYPH[:3] + (int(255 * glyph / total),))
             pixels[py][px] = base[:3] + (int(255 * inside / total),)
