@@ -12,12 +12,15 @@
 #   crystal run scripts/preview_dashboard.cr -- [出力先のディレクトリ]
 #
 # 出力先を省くと tmp/dashboard-preview に書く。ファイル名は <言語>-<版>-<場面>.png である。
+# 設定のページは、場面の名前を settings にして書く。
 # タブのアイコンは icon.png に書く。
 require "file_utils"
 require "../src/runtime/i18n"
 require "../src/dashboard/frame_presenter"
 require "../src/dashboard/icon"
 require "../src/dashboard/pc_presenter"
+require "../src/dashboard/pc_settings"
+require "../src/frame/dashboard_settings"
 require "../src/dashboard/view"
 {% if flag?(:windows) %}
   require "../src/dashboard/gdiplus"
@@ -81,13 +84,16 @@ pc_scenes = {
     recent: Array.new(8) { |index| Dashboard::PcRecent.new(at - index.minutes, "Discord", "通知 #{index + 1}", false) }),
 }
 
+pc_settings_state = Dashboard::PcSettingsState.new(
+  relaying: true, sleeping: false, destination: "auto", windows: true, service_status: true, system_health: false)
+
 translate = ->(key : String, vars : Hash(String, String)) { Runtime::I18n.t(key, vars) }
 view = Dashboard::View.new(translate)
 
 # 動かしている OS の描画先で 1 枚描き、PNG へ書き出す。
-write = ->(snapshot : Dashboard::Snapshot, path : String) do
+write = ->(snapshot : Dashboard::Snapshot, page : Dashboard::Page, path : String) do
   canvas = preview_canvas
-  view.render(canvas, snapshot)
+  view.render(canvas, snapshot, page)
   abort "#{path} へ書けなかった" unless canvas.write_png(path)
   puts path
 end
@@ -96,12 +102,23 @@ Runtime::I18n::LOCALES.each_key do |code|
   Runtime::I18n.locale = code
   frame_presenter = Dashboard::FramePresenter.new(translate)
   pc_presenter = Dashboard::PcPresenter.new(translate)
+  frame_settings = Frame::DashboardSettings.list(Frame::Config.new, translate)
+  pc_settings = Dashboard::PcSettings.list(pc_settings_state, translate)
   frame_scenes.each do |name, state|
-    write.call(frame_presenter.snapshot(state), File.join(output, "#{code}-frame-#{name}.png"))
+    snapshot = frame_presenter.snapshot(state).copy_with(settings: frame_settings)
+    write.call(snapshot, Dashboard::Page::Status, File.join(output, "#{code}-frame-#{name}.png"))
   end
   pc_scenes.each do |name, state|
-    write.call(pc_presenter.snapshot(state), File.join(output, "#{code}-pc-#{name}.png"))
+    snapshot = pc_presenter.snapshot(state).copy_with(settings: pc_settings)
+    write.call(snapshot, Dashboard::Page::Status, File.join(output, "#{code}-pc-#{name}.png"))
   end
+  # 設定のページ。状態のページの内容には依らないので、版ごとに 1 枚ずつ描く。
+  write.call(
+    frame_presenter.snapshot(frame_scenes["connected"]).copy_with(settings: frame_settings),
+    Dashboard::Page::Settings, File.join(output, "#{code}-frame-settings.png"))
+  write.call(
+    pc_presenter.snapshot(pc_scenes["connected"]).copy_with(settings: pc_settings),
+    Dashboard::Page::Settings, File.join(output, "#{code}-pc-settings.png"))
 end
 
 # タブのアイコン。言語に依らない。

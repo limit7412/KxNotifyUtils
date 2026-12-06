@@ -209,6 +209,12 @@ uing の postinstall が libui-ng の静的ライブラリを GitHub から取�
   - GDI+ で描いた画素（PNG は Windows の CI で確かめている）が、SteamVR の中で色と向きを保って見えること
   - Direct3D 11 のテクスチャで渡した画面が SteamVR に出て、描き直してもちらつかないこと（テクスチャの読み書きは Windows の CI の spec で確かめている。`SetOverlayTexture` が受け取るかは SteamVR でしか分からない。受け取らなかったときはログに `SetOverlayTexture が失敗した` と残り、画素をそのまま渡す方法へ戻る）
   - タブの一覧にベルのアイコンが出ること
+- ダッシュボードの設定のページを、レーザーで操作できること（Frame 版と PC 版の両方）。押された位置の読み取りは、SteamVR の代わりの関数を使った spec でしか確かめていない。確かめていないのは次の点である
+  - ダッシュボードのタブで `SetOverlayInputMethod`（Mouse）と `SetOverlayMouseScale` が通り、`VREvent_MouseButtonUp` が `PollNextOverlayEvent` に届くこと（KxFrameControllerManager は Frame の実機で同じ手順を使っている）
+  - 押した位置と反応する場所が合うこと。座標はテクスチャの左下を原点として届く前提で縦を逆にしている（openvr.h の注記による）。上下が逆に反応するなら、この前提が違う
+  - PC 版で、イベントの中の座標を正しい位置から読めていること。Windows の `VREvent_t` は 4 バイト境界に詰めないので、座標を 16 バイト目から読んでいる（Frame 版は 12 バイト目）。この位置は構造体の定義から求めたもので、実機では確かめていない
+  - PC 版で、オーバーレイごとのイベントを読んでも、SteamVR 連携の読む `VREvent_Quit` を取りこぼさないこと
+  - Frame 版で、設定を変えたあと中継と通知元が起動し直さずに切り替わること
 - SteamVR の起動で自動起動し、終了で一緒に終了すること
 - **SteamVR を起動していない状態で手動起動したとき、SteamVR が起動しないこと**（issue #12）
 - SteamVR より先に手動起動した場合でも、60 秒の再試行で登録と終了の連動が働くこと

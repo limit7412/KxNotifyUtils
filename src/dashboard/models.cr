@@ -19,6 +19,38 @@ module Dashboard
   # 直近の通知の 1 行。label は通知の出どころ（アプリ名、PC か Frame か）を表す短い文字列である。
   record Row, at : Time, label : String, label_tone : Tone, title : String
 
+  # 設定の 1 項目を、画面でどう操作させるか。
+  enum SettingKind
+    # 入と切。行のどこを押しても切り替わる。
+    Toggle
+    # 数値。左右のボタンで減らし、増やす。
+    Stepper
+    # いくつかの候補から 1 つ。左右のボタンで前後の候補へ移る。
+    Choice
+  end
+
+  # 設定画面の 1 行。
+  #
+  # key は項目の名前で、押されたときにそのまま変更の依頼へ載る。
+  # value はいまの値を表す文字列で、言語を選んだあとのものである。
+  # on は Toggle のときだけ意味を持ち、入なら真にする。
+  record Setting, key : String, label : String, kind : SettingKind, value : String, on : Bool = false
+
+  # 押せる場所。action は押されたときに行うことの名前である。
+  record Hit, x : Float64, y : Float64, w : Float64, h : Float64, action : String do
+    def contains?(px : Float64, py : Float64) : Bool
+      px >= x && px < x + w && py >= y && py < y + h
+    end
+  end
+
+  # 画面のどのページを出しているか。
+  enum Page
+    # 状態と直近の通知。
+    Status
+    # 設定。
+    Settings
+  end
+
   # 画面へ出す、ある時点の内容。同じ値なら同じ画面になる。
   #
   # 文字列は言語を選んだあとのもので、画面（view.cr）はここにある文字列をそのまま描く。
@@ -29,5 +61,7 @@ module Dashboard
     cards : Array(Card),
     # 直近の通知の見出しの右に出す補足。無ければ空にする。
     note : String,
-    rows : Array(Row)
+    rows : Array(Row),
+    # 設定画面に並べる項目。空なら設定のボタンを出さない。
+    settings : Array(Setting) = [] of Setting
 end

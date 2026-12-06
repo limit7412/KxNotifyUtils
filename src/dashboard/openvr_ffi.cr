@@ -30,6 +30,10 @@ module Dashboard
 
     # EVREventType_VREvent_Quit。SteamVR が終了しようとしている。
     EVENT_QUIT = 700
+    # EVREventType_VREvent_MouseButtonUp。レーザーで押して離したときに、オーバーレイごとのイベントとして届く。
+    EVENT_MOUSE_BUTTON_UP = 302
+    # VROverlayInputMethod_Mouse。レーザーの当たった位置をマウスのイベントとして受け取る。
+    OVERLAY_INPUT_METHOD_MOUSE = 1
     # EVROverlayError_VROverlayError_KeyInUse。前の接続のオーバーレイが残っているときに返る。
     OVERLAY_ERROR_KEY_IN_USE = 17
     # k_ulOverlayHandleInvalid
@@ -45,6 +49,11 @@ module Dashboard
       handle : Void*
       type : Int32
       color_space : Int32
+    end
+
+    # HmdVector2_t
+    struct HmdVector2
+      v : Float32[2]
     end
 
     # VREvent_t。

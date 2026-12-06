@@ -131,6 +131,24 @@ describe Config::Root do
     end
   end
 
+  describe "#with_source_values" do
+    it "渡したキーだけを差し替え、他のキーと元のスナップショットは変えない" do
+      root = Config::Root.default
+      updated = root.with_source_values("windows", {"enabled" => JSON::Any.new(false)})
+
+      updated.source("windows").not_nil!["enabled"].as_bool.should be_false
+      updated.source("windows").not_nil!.as_h.keys.should eq root.source("windows").not_nil!.as_h.keys
+      root.source("windows").not_nil!["enabled"].as_bool.should be_true
+    end
+
+    it "通知元のセクションが無ければ作る" do
+      root = Config::Root.default
+      root.sources.delete("system_health")
+      updated = root.with_source_values("system_health", {"enabled" => JSON::Any.new(true)})
+      updated.source("system_health").not_nil!["enabled"].as_bool.should be_true
+    end
+  end
+
   describe "#with_steamvr" do
     it "元のスナップショットを書き換えずに新しいスナップショットを返す" do
       root = Config::Root.default

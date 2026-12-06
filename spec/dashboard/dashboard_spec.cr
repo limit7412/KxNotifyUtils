@@ -81,6 +81,14 @@ private class FakeOverlay < Dashboard::OverlayRepository
     true
   end
 
+  def enable_pointer(handle : UInt64, width : Int32, height : Int32) : Bool
+    true
+  end
+
+  def clicks(handle : UInt64, height : Int32) : Array(Dashboard::Click)
+    [] of Dashboard::Click
+  end
+
   def visible?(handle : UInt64) : Bool
     true
   end

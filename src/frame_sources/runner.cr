@@ -43,6 +43,13 @@ module FrameSources
       !@status.nil? && @pc_connected.call
     end
 
+    # バッテリーの監視を差し替える。設定で有効と無効、しきい値を変えたときに使う。
+    # 障害検知には触らない。作り直すと、続いている障害をもう一度知らせてしまう。
+    def battery=(monitor : BatteryMonitor?) : Nil
+      @battery = monitor
+      @next_battery = Time.instant
+    end
+
     # 直近に読んだバッテリーの残量。
     def battery_reading : BatteryReading?
       @battery.try(&.last)
