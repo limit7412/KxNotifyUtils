@@ -101,6 +101,34 @@ describe FrameRelay::Server do
     xsoverlay.try(&.close)
   end
 
+  it "印を設定していれば、件名の頭へ足して渡す。直近の通知へは元の件名を渡す" do
+    xsoverlay = FakeXSOverlay.new
+    upstream = upstream_for(xsoverlay.port)
+    server = FrameRelay::Server.new(upstream, TOKEN, 0, "1.2.3", "127.0.0.1")
+    server.title_prefix = "PC: "
+    forwarded = Channel(String).new(4)
+    server.on_forwarded = ->(text : String) { forwarded.send(text); nil }
+    upstream.start
+    relay_wait { upstream.connected? }.should be_true
+    port = server.start
+
+    socket, _ = connect(port)
+    socket.send(NOTIFICATION)
+
+    original = FrameRelay::Filter.notification_title(NOTIFICATION).not_nil!
+    FrameRelay::Filter.notification_title(receive(xsoverlay.received).not_nil!).should eq "PC: #{original}"
+    FrameRelay::Filter.notification_title(receive(forwarded).not_nil!).should eq original
+
+    # 動いている間に差し替えられる。空にすれば、受け取ったまま渡す。
+    server.title_prefix = ""
+    socket.send(NOTIFICATION)
+    receive(xsoverlay.received).should eq NOTIFICATION
+  ensure
+    server.try(&.stop)
+    upstream.try(&.stop)
+    xsoverlay.try(&.close)
+  end
+
   it "通知以外のコマンドは XSOverlay へ渡さない" do
     xsoverlay = FakeXSOverlay.new
     upstream = upstream_for(xsoverlay.port)

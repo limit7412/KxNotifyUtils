@@ -84,6 +84,8 @@
   "dashboard.settings.frame.battery_group": "バッテリー",
   "dashboard.settings.frame.relay_enabled": "PC 版からの通知を受け付ける",
   "dashboard.settings.frame.relay_advertise": "PC 版から自動で見つかるようにする",
+  "dashboard.settings.frame.relay_title_prefix": "PC 版から来た通知の件名へ付ける印",
+  "dashboard.settings.frame.relay_title_prefix_note": "Frame 版が自分で出す通知と見分けるために、件名の頭へ付ける。\n空にすると付けない。",
   "dashboard.settings.frame.battery_low": "1 回目に知らせる残量（%）",
   "dashboard.settings.frame.battery_critical": "2 回目に知らせる残量（%）",
   "dashboard.settings.frame.auto_update": "自動で更新する",

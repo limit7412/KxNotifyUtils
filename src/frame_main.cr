@@ -292,6 +292,8 @@ module KxNotifyUtilsFrame
         parts.server.try(&.stop)
         parts.server = restart_relay(updated, upstream, recent)
       end
+      # 件名の印は、動いている中継へそのまま渡す。次の通知から使われ、PC 版との接続は切れない。
+      parts.server.try(&.title_prefix=(updated.relay.title_prefix))
       if relay_changed?(previous, updated) || previous.relay.advertise != updated.relay.advertise
         parts.advertiser.try(&.stop)
         parts.advertiser = parts.server ? build_advertiser(updated) : nil
@@ -342,6 +344,7 @@ module KxNotifyUtilsFrame
     # 中継を作って待ち受けを始める。待ち受けられなければ Socket::Error を投げる。
     private def start_relay(config, upstream, recent) : FrameRelay::Server
       relay = FrameRelay::Server.new(upstream, config.relay.token, config.relay.port, VERSION)
+      relay.title_prefix = config.relay.title_prefix
       relay.on_forwarded = ->(text : String) do
         FrameRelay::Filter.notification_title(text).try { |title| recent.add(title, Dashboard::RecentEntry::Origin::Pc) }
         nil

@@ -225,6 +225,8 @@ module Frame
       check("relay.enabled", t("dashboard.settings.frame.relay_enabled"))
       check("relay.advertise", t("dashboard.settings.frame.relay_advertise"))
       note(t("dashboard.settings.frame.relay_note"))
+      entry("relay.title_prefix", t("dashboard.settings.frame.relay_title_prefix"))
+      note(t("dashboard.settings.frame.relay_title_prefix_note"))
     end
 
     private def about_tab : Nil
@@ -264,6 +266,7 @@ module Frame
       @numbers["xsoverlay.websocket_port"] = @draft.xsoverlay.websocket_port
       @checks["relay.enabled"] = @draft.relay.enabled
       @checks["relay.advertise"] = @draft.relay.advertise
+      @texts["relay.title_prefix"] = @draft.relay.title_prefix
 
       load_notification(@draft.defaults, @draft.filter, @draft.rules)
     end
@@ -290,6 +293,8 @@ module Frame
       config.xsoverlay.websocket_port = number_value("xsoverlay.websocket_port")
       config.relay.enabled = checked?("relay.enabled")
       config.relay.advertise = checked?("relay.advertise")
+      # 前後の空白も印の一部である。「PC: 」の末尾の空白が、件名との区切りになる。
+      config.relay.title_prefix = text("relay.title_prefix")
 
       config.rules = collect_notification(config.defaults, config.filter, errors)
 

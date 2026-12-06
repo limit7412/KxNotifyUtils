@@ -18,6 +18,8 @@ module Frame
     property token : String = ""
     # mDNS で中継を名乗るか。
     property advertise : Bool = true
+    # PC 版から来た通知の件名の頭へ足す印。Frame 版が自分で出す通知と見分けるためのもの。空なら足さない。
+    property title_prefix : String = "PC: "
 
     def initialize
     end
@@ -125,6 +127,9 @@ module Frame
       errors << "relay.port はポート番号の範囲で指定する" unless PORT_RANGE.includes?(@relay.port)
       unless @relay.token.empty? || FrameRelay::Token.valid?(@relay.token)
         errors << "relay.token は英数字と - と _ の 16 文字以上で指定する"
+      end
+      if @relay.title_prefix.size > FrameRelay::MAX_TITLE_PREFIX
+        errors << "relay.title_prefix は #{FrameRelay::MAX_TITLE_PREFIX} 文字以内で指定する"
       end
       unless PORT_RANGE.includes?(@xsoverlay.websocket_port)
         errors << "xsoverlay.websocket_port はポート番号の範囲で指定する"
