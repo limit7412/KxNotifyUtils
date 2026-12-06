@@ -177,6 +177,7 @@
   "settings.sinks.frame_relay_port": "Frame 版の中継のポート",
   "settings.sinks.frame_token": "Frame 版の共有トークン",
   "settings.sinks.frame_note": "Steam Frame に Frame 版の KxNotifyUtils を入れて共有トークンを設定すると、中継を通してアイコン付きの通知を送ります。\nトークンが空のとき、または中継に接続できないときは UDP で送り、アプリのアイコンは既定のアイコンに変わります。\n送信経路の選択は PC の XSOverlay にだけ使います。",
+  "settings.sinks.frame_install_note": "ホストとトークンは、入れ終えると自動で入ります。",
   "settings.defaults.timeout_mode": "表示時間の決め方",
   "settings.defaults.timeout": "固定の表示時間 (秒)",
   "settings.defaults.dynamic_preset": "dynamic: 簡単設定",

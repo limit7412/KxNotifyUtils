@@ -177,6 +177,7 @@
   "settings.sinks.frame_relay_port": "Relay port of the Frame build",
   "settings.sinks.frame_token": "Shared token of the Frame build",
   "settings.sinks.frame_note": "With the Frame build of KxNotifyUtils installed on the Steam Frame and its shared token set here, notifications go through its relay and keep their icons.\nWithout a token, or while the relay is unreachable, they go over UDP and use the default icon instead of the app icon.\nThe transport setting applies only to XSOverlay on the PC.",
+  "settings.sinks.frame_install_note": "Fills in the host and the token when it finishes.",
   "settings.defaults.timeout_mode": "Timeout mode",
   "settings.defaults.timeout": "Fixed timeout (s)",
   "settings.defaults.dynamic_preset": "dynamic: preset",
