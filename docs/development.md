@@ -186,6 +186,10 @@ uing の postinstall が libui-ng の静的ライブラリを GitHub から取�
 - Frame 版が mDNS で名乗れること（Frame では別のプログラムが既に mDNS の 5353 番を使っている。共有できなければ名乗らずに動き、PC 版は `frame.local` へ接続する）と、PC 版がそれを見つけること
 - Frame の XSOverlay を止めたとき、PC 版が中継から UDP へ切り替わること
 - Frame 版の自動更新で実行ファイルが置き換わり、常駐が新しい版で起動し直すこと
+- トレイメニューの「Steam Frame にインストール…」から Frame 版が入ること。確かめていないのは次の点である
+  - Frame の Devkit のサービスが `/login-name` と `/register` に sdev の実装どおり応えること
+  - `ssh-keygen.exe` と `ssh.exe` を起動したときに、コンソールのウィンドウが出ないこと（起動と出力の読み取りは Windows の CI の spec で確かめている）
+  - ssh から入ったセッションで `systemctl --user` が通ること
 - SteamVR の起動で自動起動し、終了で一緒に終了すること
 - **SteamVR を起動していない状態で手動起動したとき、SteamVR が起動しないこと**（issue #12）
 - SteamVR より先に手動起動した場合でも、60 秒の再試行で登録と終了の連動が働くこと

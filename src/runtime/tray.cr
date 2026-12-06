@@ -34,6 +34,7 @@ module Runtime
       StartSleep        = 13
       StopSleep         = 14
       OpenHistory       = 15
+      OpenFrameInstall  = 16
     end
 
     # 更新の進み具合。メニューに出す項目を選ぶために持つ（issue #10 第 2 段階）。
@@ -316,6 +317,7 @@ module Runtime
         else
           append(menu, Command::RegisterSteamVR, I18n.t("tray.menu.register_steamvr"), enabled: @steamvr_available)
         end
+        append(menu, Command::OpenFrameInstall, I18n.t("tray.menu.frame_install"))
         append(menu, Command::OpenLogDirectory, I18n.t("tray.menu.open_logs"))
         append(menu, Command::CheckUpdate, I18n.t("tray.menu.check_update"))
         append_update_action(menu)

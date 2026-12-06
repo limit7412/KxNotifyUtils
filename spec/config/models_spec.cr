@@ -108,6 +108,24 @@ describe Config::Root do
     restored.filter.mode.should eq Config::FilterMode::Whitelist
   end
 
+  describe "#with_sink_values" do
+    it "渡したキーだけを差し替え、他のキーと元のスナップショットは変えない" do
+      root = Config::Root.default
+      updated = root.with_sink_values("xsoverlay", {"frame_token" => JSON::Any.new("0123456789abcdef")})
+
+      updated.sink("xsoverlay").not_nil!["frame_token"].as_s.should eq "0123456789abcdef"
+      updated.sink("xsoverlay").not_nil!["websocket_port"].as_i.should eq 42070
+      root.sink("xsoverlay").not_nil!["frame_token"].as_s.should eq ""
+    end
+
+    it "通知先のセクションが無ければ作る" do
+      root = Config::Root.default
+      root.sinks.delete("xsoverlay")
+      updated = root.with_sink_values("xsoverlay", {"frame_host" => JSON::Any.new("frame.local")})
+      updated.sink("xsoverlay").not_nil!["frame_host"].as_s.should eq "frame.local"
+    end
+  end
+
   describe "#with_steamvr" do
     it "元のスナップショットを書き換えずに新しいスナップショットを返す" do
       root = Config::Root.default

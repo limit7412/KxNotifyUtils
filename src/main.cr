@@ -13,6 +13,11 @@ require "./runtime/icon_repository"
 require "./runtime/logging"
 require "./runtime/paths"
 require "./runtime/scheduler"
+require "./frame_install/devkit_repository"
+require "./frame_install/progress"
+require "./frame_install/ssh_repository"
+require "./frame_install/usecase"
+require "./runtime/frame_install_window"
 require "./runtime/history_window"
 require "./runtime/settings_window"
 require "./runtime/tray"
@@ -218,6 +223,10 @@ module KxNotifyUtils
       @scheduler = Runtime::Scheduler.new(@relay, @steamvr, @errors)
       @settings_window = nil.as(Runtime::SettingsWindow?)
       @history_window = nil.as(Runtime::HistoryWindow?)
+      # Frame 版を PC から入れる手順。進み具合はウィンドウと分けて持ち、閉じている間も進める。
+      @frame_install = FrameInstall::Usecase.new(FrameInstall::HttpDevkit.new, FrameInstall::OpenSsh.new, VERSION)
+      @frame_install_progress = FrameInstall::Progress.new
+      @frame_install_window = nil.as(Runtime::FrameInstallWindow?)
       @stopping = false
     end
 
@@ -505,8 +514,87 @@ module KxNotifyUtils
       UIng.main_steps
       @settings_window = build_settings_window
       @history_window = Runtime::HistoryWindow.new(@relay.history)
+      @frame_install_window = build_frame_install_window
     rescue exception
       Log.error(exception: exception) { "設定編集ウィンドウを使えない" }
+    end
+
+    private def build_frame_install_window : Runtime::FrameInstallWindow
+      window = Runtime::FrameInstallWindow.new(
+        @frame_install_progress,
+        -> { xsoverlay_settings.frame_host },
+        # 入れ終えたあとは渡したトークンを、それまでは設定にあるトークンを載せる。
+        ->(token : String) { FrameInstall::Script.one_liner(token.presence || xsoverlay_settings.frame_token) },
+      )
+      window.on_install = ->(host : String) { install_frame(host) }
+      window.on_uninstall = ->(host : String) { uninstall_frame(host) }
+      window
+    end
+
+    private def xsoverlay_settings : XSOverlay::Settings
+      XSOverlay::Settings.from_section(@config.current.sink(XSOverlay::SINK_ID))
+    end
+
+    # Frame 版を入れる。手順は Frame の応答とヘッドセットでの承認を待つため、別のファイバーで進める。
+    private def install_frame(host : String) : Nil
+      progress = @frame_install_progress
+      return if progress.running?
+
+      progress.start(FrameInstall::Progress::Operation::Install)
+      token = xsoverlay_settings.frame_token
+      spawn do
+        result = @frame_install.install(host, token) { |event| progress.apply(event) }
+        case result
+        in FrameInstall::Installed
+          progress.apply(FrameInstall::Started.new(FrameInstall::Step::Save))
+          if save_frame_pairing(result)
+            progress.apply(FrameInstall::Finished.new(FrameInstall::Step::Save))
+            progress.succeed(result.token)
+          else
+            progress.fail(FrameInstall::Step::Save, FrameInstall::Failure::SaveFailed, result.token)
+          end
+        in FrameInstall::Failed
+          progress.fail(result.step, result.failure)
+        end
+      rescue exception
+        Log.error(exception: exception) { "Frame 版のインストールが例外で止まった" }
+        progress.fail(FrameInstall::Step::Install, FrameInstall::Failure::Unexpected)
+      end
+    end
+
+    private def uninstall_frame(host : String) : Nil
+      progress = @frame_install_progress
+      return if progress.running?
+
+      progress.start(FrameInstall::Progress::Operation::Uninstall)
+      spawn do
+        if failed = @frame_install.uninstall(host) { |event| progress.apply(event) }
+          progress.fail(failed.step, failed.failure)
+        else
+          # PC 版の共有トークンは消さない。空にすると、入れ直したときに Frame 側と別のトークンを作ることになる。
+          # Frame 版が居なければ中継には接続できず、UDP で送るだけである。
+          progress.succeed
+        end
+      rescue exception
+        Log.error(exception: exception) { "Frame 版のアンインストールが例外で止まった" }
+        progress.fail(FrameInstall::Step::Install, FrameInstall::Failure::Unexpected)
+      end
+    end
+
+    # Frame 版へ渡した共有トークンと、入れた先のホストを設定へ残し、通知先を作り直す。
+    #
+    # 設定ウィンドウの保存ではなく record を使う。利用者が画面で確かめた全体の上書きではなく、
+    # アプリが 2 つの値だけを書く操作であり、その間の手編集を消さないためである。
+    # ディスクへ書けなくても動作へは反映されるので、通知先は作り直す。
+    private def save_frame_pairing(installed : FrameInstall::Installed) : Bool
+      values = {
+        "frame_token" => JSON::Any.new(installed.token),
+        "frame_host"  => JSON::Any.new(installed.host),
+      }
+      written = !@config_handed_over && @config.record(&.with_sink_values(XSOverlay::SINK_ID, values))
+      rebuild_sinks(@config.current)
+      @settings_window.try(&.notify_external_change)
+      written
     end
 
     private def build_settings_window : Runtime::SettingsWindow
@@ -1210,6 +1298,8 @@ module KxNotifyUtils
         @settings_window.try(&.open)
       in .open_history?
         @history_window.try(&.open)
+      in .open_frame_install?
+        @frame_install_window.try(&.open)
       in .open_config_file?
         open_with_shell(@config.repository.path)
       in .reload_config?
@@ -1438,6 +1528,7 @@ module KxNotifyUtils
       UIng.main_step(false)
       window.tick
       @history_window.try(&.tick)
+      @frame_install_window.try(&.tick)
     rescue exception
       @errors.handle("error.settings_window", exception)
     end

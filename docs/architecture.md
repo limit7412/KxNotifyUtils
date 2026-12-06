@@ -64,6 +64,14 @@ src/
     models.cr                        共有トークン、通すコマンドの絞り込み、接続直後の挨拶
     server.cr                        PC 版から受けて XSOverlay へ渡す WebSocket サーバ（Frame 版）
     discovery.cr                     mDNS で名乗る側（Frame 版）と探す側（PC 版）
+  frame_install/                   PC 版から Frame 版を入れる
+    models.cr                        段階と失敗の種類、Frame で流すコマンドの組み立て
+    repository.cr                    Devkit のサービスと、Frame でコマンドを流す手段の抽象
+    devkit_repository.cr             Devkit のサービス（ログイン名、鍵の登録）を HTTP で呼ぶ実装
+    ssh_repository.cr                PC の OpenSSH クライアントで Frame へ入る実装
+    command_runner.cr                外部コマンドの実行（Windows ではコンソールを出さない）
+    usecase.cr                       探す、ペアリングする、入れる、の手順
+    progress.cr                      画面へ出す進み具合（手順のファイバーが書き、主ループが読む）
   frame/                           Frame 版の実行環境
     paths.cr                         設定、ログ、ユニットの置き場所（XDG）
     config.cr                        frame.json の型と読み書き
@@ -98,6 +106,8 @@ src/
     settings_window.cr               libui-ng による設定編集ウィンドウ
     history_window.cr                libui-ng による通知履歴のウィンドウ
     history_rows.cr                  履歴の 1 件を、一覧と全文の文字列へ直す
+    frame_install_window.cr          libui-ng による Frame へのインストールのウィンドウ
+    frame_install_texts.cr           進み具合を、そのウィンドウに出す文言へ直す
     scheduler.cr                     ポーリングと終了イベントの確認
   error/
     usecase.cr                       例外のログ記録とトレイ通知

@@ -19,6 +19,44 @@ Frame 版を入れると、次の点が変わる。
 
 ## 入れる
 
+入れ方は 2 つある。PC 版の画面から入れる方法と、Frame の端末で 1 行を実行する方法である。
+どちらでも同じものが入る。
+
+### PC 版から入れる
+
+Frame の端末を開かずに、PC 版のトレイメニューから入れられる。
+
+1. Frame の設定で開発者モードを有効にする（Settings > System > Developer Mode）。
+2. PC 版のトレイメニューから「Steam Frame にインストール…」を開き、「インストール」を押す。
+3. 初回は、Frame の Settings > Developer > Pair new host を開いておき、ヘッドセットに出るペアリングの確認を承認する。
+
+ウィンドウには 4 つの段階が出る。
+
+| 段階 | すること |
+| --- | --- |
+| Steam Frame を探す | Frame の開発者モードのサービス（32000 番）に尋ね、ログイン名を得る |
+| ペアリングする | PC の公開鍵を Frame へ登録する。済んでいれば何もしない |
+| Frame 版を入れる | ssh で Frame へ入り、下の `get.sh` を PC 版と同じ版で実行する |
+| 共有トークンを保存する | Frame 版へ渡したトークンと Frame のホストを、PC 版の設定へ保存する |
+
+共有トークンは PC 版が作って Frame 版へ渡すので、手で写す必要は無い。
+PC 版の設定に既にトークンがあれば、それを使い回す。
+
+ペアリングは、Valve の SteamOS Devkit Client と同じ仕組みと同じ鍵を使う。
+鍵は `%LOCALAPPDATA%\steamos-devkit\steamos-devkit\devkit_rsa` にあり、無ければ作る。
+SteamOS Devkit Client でペアリングを済ませた Frame では、承認は求められない。
+
+PC には OpenSSH クライアント（`ssh` と `ssh-keygen`）が要る。Windows 10 以降には標準で入っている。
+Frame のホスト鍵は確かめない。Frame のホスト鍵は初期化で変わり、IP アドレスも変わるためで、SteamOS Devkit Client も確かめていない。
+同じ LAN に Frame を装う機器があると、共有トークンを渡してしまうおそれがある。信頼できない LAN では下の 1 行を使う。
+
+「アンインストール」は、Frame のユニットと実行ファイルを消す。
+Frame の設定ファイルとログ、ペアリングの鍵の登録、PC 版の共有トークンは残す。
+
+うまくいかないときは、ウィンドウの下に出ている 1 行を Frame の端末で実行する。
+
+### Frame の端末で入れる
+
 Frame のデスクトップモードで Konsole を開くか、ssh で入り、次を実行する。
 
 ```
