@@ -4,6 +4,7 @@ require "uing"
 require "./config/models"
 require "./config/repository"
 require "./config/usecase"
+require "./dashboard/d3d11_texture"
 require "./dashboard/gdiplus"
 require "./dashboard/pc_presenter"
 require "./dashboard/shared_openvr_overlay"
@@ -1450,6 +1451,7 @@ module KxNotifyUtils
           -> { @openvr.opened? },
           -> { @openvr.session },
           ->(version : String) { @openvr.interface(version) },
+          Dashboard::D3D11Texture.new,
         ),
         Dashboard::View.new(translate),
         Runtime::I18n.t("dashboard.tab_name"),
@@ -1459,6 +1461,7 @@ module KxNotifyUtils
           canvas.as(Dashboard::Canvas?)
         end,
         -> { presenter.snapshot(dashboard_state) },
+        -> { Dashboard::GdiplusCanvas.create(Dashboard::Icon::SIZE, Dashboard::Icon::SIZE).as(Dashboard::Canvas?) },
       )
     end
 

@@ -12,9 +12,11 @@
 #   crystal run scripts/preview_dashboard.cr -- [出力先のディレクトリ]
 #
 # 出力先を省くと tmp/dashboard-preview に書く。ファイル名は <言語>-<版>-<場面>.png である。
+# タブのアイコンは icon.png に書く。
 require "file_utils"
 require "../src/runtime/i18n"
 require "../src/dashboard/frame_presenter"
+require "../src/dashboard/icon"
 require "../src/dashboard/pc_presenter"
 require "../src/dashboard/view"
 {% if flag?(:windows) %}
@@ -24,15 +26,15 @@ require "../src/dashboard/view"
 {% end %}
 
 {% if flag?(:windows) %}
-  def preview_canvas : Dashboard::GdiplusCanvas
-    canvas = Dashboard::GdiplusCanvas.create(Dashboard::View::WIDTH, Dashboard::View::HEIGHT)
+  def preview_canvas(width = Dashboard::View::WIDTH, height = Dashboard::View::HEIGHT) : Dashboard::GdiplusCanvas
+    canvas = Dashboard::GdiplusCanvas.create(width, height)
     abort "GDI+ を使えなかった" unless canvas
     canvas.font_family = Runtime::I18n.t("dashboard.font_family_windows")
     canvas
   end
 {% else %}
-  def preview_canvas : Dashboard::CairoCanvas
-    canvas = Dashboard::CairoCanvas.create(Dashboard::View::WIDTH, Dashboard::View::HEIGHT)
+  def preview_canvas(width = Dashboard::View::WIDTH, height = Dashboard::View::HEIGHT) : Dashboard::CairoCanvas
+    canvas = Dashboard::CairoCanvas.create(width, height)
     abort "libcairo を読み込めなかった" unless canvas
     canvas.font_family = Runtime::I18n.t("dashboard.font_family")
     canvas
@@ -101,3 +103,10 @@ Runtime::I18n::LOCALES.each_key do |code|
     write.call(pc_presenter.snapshot(state), File.join(output, "#{code}-pc-#{name}.png"))
   end
 end
+
+# タブのアイコン。言語に依らない。
+icon = preview_canvas(Dashboard::Icon::SIZE, Dashboard::Icon::SIZE)
+Dashboard::Icon.render(icon)
+icon_path = File.join(output, "icon.png")
+abort "#{icon_path} へ書けなかった" unless icon.write_png(icon_path)
+puts icon_path

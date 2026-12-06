@@ -207,6 +207,8 @@ uing の postinstall が libui-ng の静的ライブラリを GitHub から取�
   - `VRApplication_Background` で初期化したまま `CreateDashboardOverlay` が通ること（Frame 版は同じ種別で作っている）
   - SteamVR の終了に合わせて終了するとき、タブが残らないこと
   - GDI+ で描いた画素（PNG は Windows の CI で確かめている）が、SteamVR の中で色と向きを保って見えること
+  - Direct3D 11 のテクスチャで渡した画面が SteamVR に出て、描き直してもちらつかないこと（テクスチャの読み書きは Windows の CI の spec で確かめている。`SetOverlayTexture` が受け取るかは SteamVR でしか分からない。受け取らなかったときはログに `SetOverlayTexture が失敗した` と残り、画素をそのまま渡す方法へ戻る）
+  - タブの一覧にベルのアイコンが出ること
 - SteamVR の起動で自動起動し、終了で一緒に終了すること
 - **SteamVR を起動していない状態で手動起動したとき、SteamVR が起動しないこと**（issue #12）
 - SteamVR より先に手動起動した場合でも、60 秒の再試行で登録と終了の連動が働くこと

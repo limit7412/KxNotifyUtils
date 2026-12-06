@@ -80,6 +80,7 @@ src/
     frame_presenter.cr               Frame 版の状態から画面へ出す内容を作る
     pc_presenter.cr                  PC 版の状態から画面へ出す内容を作る
     view.cr                          内容から画面を描く
+    icon.cr                          タブのアイコンを描く
     canvas.cr                        描画先の抽象
     cairo.cr                         libcairo を dlopen して描く Canvas 実装（Frame 版）
     gdiplus.cr                       GDI+ で描く Canvas 実装（PC 版）
@@ -87,6 +88,8 @@ src/
     overlay_repository.cr            タブを SteamVR へ出す手段の抽象
     openvr_overlay.cr                libopenvr_api.so を dlopen して呼ぶ実装（Frame 版）
     shared_openvr_overlay.cr         SteamVR 連携の接続を借りて呼ぶ実装（PC 版）
+    texture_uploader.cr              画素を GPU のテクスチャへ載せる手段の抽象
+    d3d11_texture.cr                 Direct3D 11 のテクスチャを書き換える実装（PC 版）
     usecase.cr                       つなぎ直し、タブの作成、状態が変わったときの描き直し
   frame/                           Frame 版の実行環境
     paths.cr                         設定、ログ、ユニットの置き場所（XDG）
@@ -149,6 +152,16 @@ Windows 版の中継（`notify/usecase`）は Frame 版では使わない。ア�
 PC 版が接続を借りるのは、OpenVR の初期化がプロセスに 1 つだからである。
 PC 版は SteamVR への登録と終了の検知のために既に初期化しており（`steamvr/openvr_repository.cr`）、タブはそこから `IVROverlay` の FnTable だけを受け取る。
 終了のイベントも、接続の持ち主である SteamVR 連携だけが読む。両方が読むと、片方が取り出したイベントをもう片方は受け取れない。
+
+PC 版は、画面を Direct3D 11 のテクスチャとして渡す（`SetOverlayTexture`）。
+画素をそのまま渡す `SetOverlayRaw` は、Windows の SteamVR では渡し直すたびにタブが 1 フレームほど消える（0.2.6-test5 で、画面のちらつきとして報告された）。
+PC 版の画面はメモリの使用率や GPU の温度が変わるたびに描き直すため、数秒おきに消えることになる。
+テクスチャは 1 枚を作って書き換え、同じものを渡し続ける。
+テクスチャを作れないときと、SteamVR が受け取らなかったときは、`SetOverlayRaw` へ戻る。
+Frame 版は `SetOverlayRaw` のままである。Frame の SteamVR で同じことが起きるかは確かめていない。
+
+タブのアイコンは、画面と同じ `Canvas` で描いて渡す（`icon.cr`）。画像のファイルを配布物へ足さないためである。
+こちらはタブを作るときに 1 回渡すだけなので、`SetOverlayRaw` を使う。
 ビルドと配布は `scripts/build-frame.sh`、`scripts/verify-frame.sh`、`scripts/package-frame.sh`、`packaging/` が受け持つ。
 
 `src/` の外に、集約サーバー（`status-server/`）がある。

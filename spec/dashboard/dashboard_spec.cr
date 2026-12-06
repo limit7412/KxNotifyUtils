@@ -52,6 +52,7 @@ private class FakeOverlay < Dashboard::OverlayRepository
   getter created = [] of String
   getter destroyed = [] of UInt64
   getter frames = 0
+  getter thumbnails = [] of {Int32, Int32}
 
   def open : Bool
     @opened = running?
@@ -73,6 +74,11 @@ private class FakeOverlay < Dashboard::OverlayRepository
   def set_raw(handle : UInt64, pixels : Bytes, width : Int32, height : Int32) : Bool
     @frames += 1 if accept_raw?
     accept_raw?
+  end
+
+  def set_thumbnail(pixels : Bytes, width : Int32, height : Int32) : Bool
+    @thumbnails << {width, height}
+    true
   end
 
   def visible?(handle : UInt64) : Bool
@@ -303,6 +309,28 @@ describe Dashboard::Usecase do
     overlay.frames.should eq 1
   end
 
+  it "タブを作るたびに、アイコンを 1 回だけ渡す" do
+    overlay = FakeOverlay.new
+    usecase = Dashboard::Usecase.new(overlay, dashboard_view, "KxNotifyUtils",
+      -> { Dashboard::RecordingCanvas.new.as(Dashboard::Canvas?) }, -> { dashboard_snapshot },
+      -> { Dashboard::RecordingCanvas.new(Dashboard::Icon::SIZE, Dashboard::Icon::SIZE).as(Dashboard::Canvas?) })
+    now = Time.instant
+    usecase.tick(now)
+    usecase.tick(now + 2.seconds)
+
+    overlay.thumbnails.should eq [{Dashboard::Icon::SIZE, Dashboard::Icon::SIZE}]
+  end
+
+  it "アイコンの描画先が無ければ、アイコンを付けずにタブを出す" do
+    overlay = FakeOverlay.new
+    usecase = Dashboard::Usecase.new(overlay, dashboard_view, "KxNotifyUtils",
+      -> { Dashboard::RecordingCanvas.new.as(Dashboard::Canvas?) }, -> { dashboard_snapshot })
+    usecase.tick
+
+    usecase.active?.should be_true
+    overlay.thumbnails.should be_empty
+  end
+
   it "状態が変わったときだけ描き直す" do
     overlay = FakeOverlay.new
     clients = 0
@@ -396,7 +424,111 @@ describe Dashboard::Usecase do
   end
 end
 
+# SteamVR の代わりに呼ばれる関数。C の関数ポインタとして渡すので、数は外の変数で数える。
+module FakeOverlayCalls
+  class_property raw = 0
+  class_property texture = 0
+  class_property texture_error = 0
+  class_property last_texture = Pointer(Void).null
+
+  def self.reset : Nil
+    @@raw = 0
+    @@texture = 0
+    @@texture_error = 0
+    @@last_texture = Pointer(Void).null
+  end
+
+  # SetOverlayRaw と SetOverlayTexture だけを差し替えた FnTable。
+  def self.table : Void*
+    table = Pointer(Dashboard::LibOpenVROverlay::IVROverlayFnTable).malloc(1)
+    table.value.set_overlay_raw = ->(_handle : UInt64, _pixels : Void*, _width : UInt32, _height : UInt32, _depth : UInt32) do
+      FakeOverlayCalls.raw += 1
+      0
+    end.pointer
+    table.value.set_overlay_texture = ->(_handle : UInt64, texture : Dashboard::LibOpenVROverlay::Texture*) do
+      FakeOverlayCalls.texture += 1
+      FakeOverlayCalls.last_texture = texture.value.handle
+      FakeOverlayCalls.texture_error
+    end.pointer
+    table.as(Void*)
+  end
+end
+
+private class FakeUploader < Dashboard::TextureUploader
+  property? available : Bool = true
+  getter uploads = 0
+
+  def upload(pixels : Bytes, width : Int32, height : Int32) : Void*?
+    @uploads += 1
+    available? ? Pointer(Void).new(0x1234_u64) : nil
+  end
+end
+
+private def texture_overlay(uploader : Dashboard::TextureUploader?)
+  FakeOverlayCalls.reset
+  table = FakeOverlayCalls.table
+  overlay = Dashboard::SharedOpenVROverlay.new(-> { true }, -> { 1_i64 }, ->(_version : String) { table }, uploader)
+  overlay.open
+  overlay
+end
+
 describe Dashboard::SharedOpenVROverlay do
+  describe "#set_raw" do
+    it "テクスチャを使えるなら、画素をテクスチャへ載せて渡す" do
+      uploader = FakeUploader.new
+      overlay = texture_overlay(uploader)
+
+      overlay.set_raw(7_u64, Bytes.new(16), 2, 2).should be_true
+      overlay.set_raw(7_u64, Bytes.new(16), 2, 2).should be_true
+      uploader.uploads.should eq 2
+      FakeOverlayCalls.texture.should eq 2
+      FakeOverlayCalls.last_texture.address.should eq 0x1234
+      FakeOverlayCalls.raw.should eq 0
+    end
+
+    it "テクスチャを用意できなければ、以後は画素をそのまま渡す" do
+      uploader = FakeUploader.new
+      uploader.available = false
+      overlay = texture_overlay(uploader)
+
+      overlay.set_raw(7_u64, Bytes.new(16), 2, 2).should be_true
+      overlay.set_raw(7_u64, Bytes.new(16), 2, 2).should be_true
+      uploader.uploads.should eq 1
+      FakeOverlayCalls.texture.should eq 0
+      FakeOverlayCalls.raw.should eq 2
+    end
+
+    it "SteamVR がテクスチャを受け取らなければ、以後は画素をそのまま渡す" do
+      uploader = FakeUploader.new
+      overlay = texture_overlay(uploader)
+      FakeOverlayCalls.texture_error = 1
+
+      overlay.set_raw(7_u64, Bytes.new(16), 2, 2).should be_true
+      overlay.set_raw(7_u64, Bytes.new(16), 2, 2).should be_true
+      FakeOverlayCalls.texture.should eq 1
+      FakeOverlayCalls.raw.should eq 2
+    end
+
+    it "テクスチャの手段を渡されなければ、画素をそのまま渡す" do
+      overlay = texture_overlay(nil)
+      overlay.set_raw(7_u64, Bytes.new(16), 2, 2).should be_true
+      FakeOverlayCalls.raw.should eq 1
+    end
+
+    it "大きさの合わない画素は渡さない" do
+      overlay = texture_overlay(FakeUploader.new)
+      overlay.set_raw(7_u64, Bytes.new(15), 2, 2).should be_false
+      FakeOverlayCalls.texture.should eq 0
+      FakeOverlayCalls.raw.should eq 0
+    end
+  end
+
+  it "タブを作る前は、アイコンを渡さない" do
+    overlay = texture_overlay(nil)
+    overlay.set_thumbnail(Bytes.new(16), 2, 2).should be_false
+    FakeOverlayCalls.raw.should eq 0
+  end
+
   # 関数は呼ばないので、中身が空の FnTable で足りる。
   table = Pointer(Dashboard::LibOpenVROverlay::IVROverlayFnTable).malloc(1).as(Void*)
 
@@ -539,6 +671,19 @@ end
       canvas.text_width("ABC", 20.0).should be > 0.0
     end
 
+    it "タブのアイコンを、角を透かして描く" do
+      size = Dashboard::Icon::SIZE
+      canvas = Dashboard::GdiplusCanvas.create(size, size).not_nil!
+      Dashboard::Icon.render(canvas)
+
+      pixels = canvas.rgba
+      # 角は丸めてあり、外側は透ける。
+      gdiplus_pixel(pixels, size, 0, 0)[3].should eq 0_u8
+      # 縁の内側は背景の色、釣鐘の中は白である。
+      gdiplus_pixel(pixels, size, size // 2, 4).should eq({0x1f_u8, 0x2a_u8, 0x37_u8, 0xff_u8})
+      gdiplus_pixel(pixels, size, size // 2, size // 2).should eq({0xff_u8, 0xff_u8, 0xff_u8, 0xff_u8})
+    end
+
     it "ダッシュボードの画面を描いて PNG へ書き出す" do
       at = Time.local(2026, 12, 6, 21, 34, 0)
       snapshot = Dashboard::PcPresenter.new(dashboard_translate).snapshot(pc_state(
@@ -554,6 +699,44 @@ end
       ensure
         File.delete(path) if File.exists?(path)
       end
+    end
+  end
+
+  require "../../src/dashboard/d3d11_texture"
+
+  describe Dashboard::D3D11Texture do
+    # CI のランナーには GPU が無いことがある。読み書きの確認なので、ソフトウェア実装でもよい。
+    drivers = [Dashboard::LibD3D11::DRIVER_TYPE_HARDWARE, Dashboard::LibD3D11::DRIVER_TYPE_WARP]
+
+    it "載せた画素が、そのままテクスチャに入る" do
+      texture = Dashboard::D3D11Texture.new(drivers)
+      pixels = Bytes.new(8 * 4 * 4) { |index| (index * 7 % 256).to_u8 }
+
+      resource = texture.upload(pixels, 8, 4)
+      resource.should_not be_nil
+      texture.read_back.should eq pixels
+    end
+
+    it "同じ大きさで載せ直す間は、同じテクスチャを書き換える" do
+      texture = Dashboard::D3D11Texture.new(drivers)
+      first = texture.upload(Bytes.new(8 * 4 * 4, 0x11_u8), 8, 4)
+      updated = Bytes.new(8 * 4 * 4, 0x22_u8)
+      second = texture.upload(updated, 8, 4)
+
+      second.should eq first
+      texture.read_back.should eq updated
+    end
+
+    it "ダッシュボードの画面の大きさでも載せられる" do
+      texture = Dashboard::D3D11Texture.new(drivers)
+      size = Dashboard::View::WIDTH * Dashboard::View::HEIGHT * 4
+      pixels = Bytes.new(size) { |index| (index % 251).to_u8 }
+      texture.upload(pixels, Dashboard::View::WIDTH, Dashboard::View::HEIGHT).should_not be_nil
+      texture.read_back.should eq pixels
+    end
+
+    it "大きさの合わない画素は載せない" do
+      Dashboard::D3D11Texture.new(drivers).upload(Bytes.new(15), 2, 2).should be_nil
     end
   end
 {% end %}
