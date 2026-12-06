@@ -1,4 +1,6 @@
 require "../spec_helper"
+# 描いた文字を記録する Canvas（Dashboard::SettingsSpecCanvas）を借りる。
+require "./settings_spec"
 require "../../src/config/usecase"
 require "../../src/dashboard/pc_settings"
 require "../../src/dashboard/view"

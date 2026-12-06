@@ -5,7 +5,9 @@ module Dashboard
   #
   # label は通知を出したアプリの名前で、PC 版から中継したものでは空にする。
   # delivered は XSOverlay が受け取ったかを表す。
-  record RecentEntry, at : Time, title : String, origin : Origin, label : String = "", delivered : Bool = true do
+  # body は本文、id は一覧の中で通知を見分ける番号である。
+  record RecentEntry, at : Time, title : String, origin : Origin, label : String = "", delivered : Bool = true,
+    body : String = "", id : Int64 = 0_i64 do
     # どこで出た通知か。
     enum Origin
       # PC 版から中継したもの。
@@ -25,10 +27,11 @@ module Dashboard
 
     def add(
       title : String, origin : RecentEntry::Origin, at : Time = Time.local, label : String = "", delivered : Bool = true,
+      body : String = "",
     ) : Nil
-      @entries.unshift(RecentEntry.new(at, title, origin, label, delivered))
-      @entries.pop if @entries.size > CAPACITY
       @revision += 1
+      @entries.unshift(RecentEntry.new(at, title, origin, label, delivered, body, @revision))
+      @entries.pop if @entries.size > CAPACITY
     end
   end
 
@@ -126,12 +129,17 @@ module Dashboard
 
     private def row(entry : RecentEntry) : Row
       if entry.origin.pc?
-        Row.new(entry.at, t("dashboard.recent.origin_pc"), Tone::Accent, entry.title)
+        Row.new(entry.at, t("dashboard.recent.origin_pc"), Tone::Accent, entry.title, key(entry), entry.body)
       else
         # Frame の中で出た通知は、PC 版の画面と同じく、アプリの名前と届いたかどうかを出す。
         label = entry.label.empty? ? t("dashboard.recent.origin_frame") : entry.label
-        Row.new(entry.at, label, entry.delivered ? Tone::Accent : Tone::Ng, entry.title)
+        Row.new(entry.at, label, entry.delivered ? Tone::Accent : Tone::Ng, entry.title, key(entry), entry.body)
       end
+    end
+
+    # 番号の無い通知（0）は押せない行にする。
+    private def key(entry : RecentEntry) : String
+      entry.id.zero? ? "" : entry.id.to_s
     end
   end
 end

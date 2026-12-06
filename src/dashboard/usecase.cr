@@ -55,6 +55,9 @@ module Dashboard
       # 保存せずに戻ろうとしたことを、いちど知らせたか。知らせたあとにもういちど押すと、変更を捨てて戻る。
       @close_warned = false
       @drawn_notice = ""
+      # 内容のページに出している通知。一覧から流れて消えても読み続けられるよう、押したときの内容を持っておく。
+      @detail = nil.as(Row?)
+      @drawn_detail = nil.as(Row?)
       @hits = [] of Hit
       @handle = nil.as(UInt64?)
       @drawn = nil.as(Snapshot?)
@@ -71,6 +74,7 @@ module Dashboard
     getter tab : String?
     getter scroll : Int32
     getter editing : String?
+    getter detail : Row?
 
     # 主ループから繰り返し呼ぶ。
     def tick(now : Time::Instant = Time.instant) : Nil
@@ -114,6 +118,10 @@ module Dashboard
         @scroll = 0
       when View::ACTION_CLOSE_SETTINGS
         close_settings(warned)
+      when View::ACTION_CLOSE_DETAIL
+        @page = Page::Status
+        @detail = nil
+        @scroll = 0
       else
         if action.starts_with?(View::ACTION_TAB_PREFIX)
           @tab = action.lchop(View::ACTION_TAB_PREFIX)
@@ -125,6 +133,7 @@ module Dashboard
           return
         end
         return edit(action.lchop(View::ACTION_EDIT_PREFIX)) if action.starts_with?(View::ACTION_EDIT_PREFIX)
+        return open_detail(action.lchop(View::ACTION_ROW_PREFIX)) if action.starts_with?(View::ACTION_ROW_PREFIX)
         return unless action.starts_with?(View::ACTION_SET_PREFIX)
 
         # 項目の名前に区切りの字が入っていても、向きは必ず末尾にあるので、後ろから分ける。
@@ -134,6 +143,18 @@ module Dashboard
 
         @change.call(key, value.clamp(-1, 1))
       end
+    end
+
+    # 一覧の行が押された。その通知の内容のページへ移る。
+    #
+    # 通知は、いま描いてある画面の行から探す。利用者が見て押した行と同じものを開くためである。
+    private def open_detail(key : String) : Nil
+      row = (@drawn || @snapshot.call).rows.find { |candidate| !candidate.key.empty? && candidate.key == key }
+      return unless row
+
+      @detail = row
+      @page = Page::Detail
+      @scroll = 0
     end
 
     # 設定のページから戻る。
@@ -218,6 +239,7 @@ module Dashboard
       @scroll = 0
       @editing = nil
       @close_warned = false
+      @detail = nil
       # 押せなくても画面は見られるので、失敗しても先へ進む。
       unless @repository.enable_pointer(handle, View::WIDTH, View::HEIGHT)
         Log.warn { "ダッシュボードをレーザーで操作できるようにできなかった" }
@@ -250,7 +272,7 @@ module Dashboard
       snapshot = @snapshot.call
       notice = @close_warned ? @view.unsaved_notice : ""
       unchanged = snapshot == @drawn && @page == @drawn_page && @tab == @drawn_tab
-      return if unchanged && @scroll == @drawn_scroll && notice == @drawn_notice
+      return if unchanged && @scroll == @drawn_scroll && notice == @drawn_notice && @detail == @drawn_detail
 
       canvas = @canvas.call
       unless canvas
@@ -260,7 +282,7 @@ module Dashboard
         return
       end
 
-      hits = @view.render(canvas, snapshot, @page, @tab, @scroll, notice)
+      hits = @view.render(canvas, snapshot, @page, @tab, @scroll, notice, @detail)
       if @repository.set_raw(handle, canvas.rgba, canvas.width, canvas.height)
         # 押せる場所は、画面を渡せたときだけ差し替える。
         # 渡せなかった間は前の画面が出たままなので、押された位置もその画面の場所と突き合わせる。
@@ -270,6 +292,7 @@ module Dashboard
         @drawn_tab = @tab
         @drawn_scroll = @scroll
         @drawn_notice = notice
+        @drawn_detail = @detail
       end
     end
 

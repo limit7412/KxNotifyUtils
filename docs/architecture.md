@@ -91,6 +91,7 @@ src/
     pc_settings.cr                   PC 版の設定画面の中身（設定ウィンドウと同じタブと項目、下書き、保存）
     view.cr                          内容から状態のページを描き、押せる場所を返す
     view_settings.cr                 設定のページ（タブ、行、枚の送り、下の帯のボタン）と、ページを行き来するボタン
+    view_detail.cr                   通知 1 件の内容のページ（件名と本文の折り返し、枚の送り）
     icon.cr                          タブのアイコンを描く
     canvas.cr                        描画先の抽象
     cairo.cr                         libcairo を dlopen して描く Canvas 実装（Frame 版）

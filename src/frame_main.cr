@@ -199,7 +199,8 @@ module KxNotifyUtilsFrame
     private def sync_recent(history : Notify::History, recent : Dashboard::Recent, last : Int64) : Int64
       fresh = history.entries.select { |entry| entry.id > last }
       fresh.reverse_each do |entry|
-        recent.add(entry.title, Dashboard::RecentEntry::Origin::Frame, entry.at, entry.app_name, entry.outcome.delivered?)
+        recent.add(
+          entry.title, Dashboard::RecentEntry::Origin::Frame, entry.at, entry.app_name, entry.outcome.delivered?, entry.body)
       end
       fresh.first?.try(&.id) || last
     end
@@ -346,7 +347,9 @@ module KxNotifyUtilsFrame
       relay = FrameRelay::Server.new(upstream, config.relay.token, config.relay.port, VERSION)
       relay.title_prefix = config.relay.title_prefix
       relay.on_forwarded = ->(text : String) do
-        FrameRelay::Filter.notification_title(text).try { |title| recent.add(title, Dashboard::RecentEntry::Origin::Pc) }
+        FrameRelay::Filter.notification(text).try do |(title, body)|
+          recent.add(title, Dashboard::RecentEntry::Origin::Pc, body: body)
+        end
         nil
       end
       relay.start

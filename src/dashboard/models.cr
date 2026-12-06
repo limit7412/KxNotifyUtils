@@ -17,7 +17,10 @@ module Dashboard
   record Card, title : String, value : String, tone : Tone
 
   # 直近の通知の 1 行。label は通知の出どころ（アプリ名、PC か Frame か）を表す短い文字列である。
-  record Row, at : Time, label : String, label_tone : Tone, title : String
+  #
+  # key は通知を見分ける名前で、行を押したときにどの通知かを伝えるのに使う。空の行は押せない。
+  # body は通知の本文で、行を押して開く内容のページに出す。一覧には出さない。
+  record Row, at : Time, label : String, label_tone : Tone, title : String, key : String = "", body : String = ""
 
   # 設定画面の 1 行を、どう見せて、どう操作させるか。PC 版の設定ウィンドウの部品に対応する。
   enum SettingKind
@@ -75,6 +78,8 @@ module Dashboard
     Status
     # 設定。
     Settings
+    # 通知 1 件の内容。
+    Detail
   end
 
   # 画面へ出す、ある時点の内容。同じ値なら同じ画面になる。
