@@ -29,6 +29,9 @@ module FrameRelay
   # 受け付けるメッセージ 1 つの上限。base64 のアイコンを載せた通知が収まる大きさにしてある。
   MAX_MESSAGE_BYTES = 1024 * 1024
 
+  # 件名へ足す印の長さの上限。件名そのものが視界に収まらなくなる長さは受け付けない。
+  MAX_TITLE_PREFIX = 32
+
   # 接続の直後に中継が送る挨拶のコマンド。XSOverlay のコマンドとは重ならない名前にする。
   HELLO_COMMAND = "RelayHello"
 
@@ -83,6 +86,25 @@ module FrameRelay
       JSON.parse(data)["title"]?.try(&.as_s?)
     rescue JSON::Error | TypeCastError
       nil
+    end
+
+    # 通知のメッセージなら、件名の頭へ印を足したものを返す。
+    #
+    # Frame 版は自分でも通知を出すので、同じ画面に PC から来た通知と Frame の通知が並ぶ。
+    # 印はそれを見分けるためのものである。件名のほかの項目は、受け取ったまま渡す。
+    # 通知でないものと、読めないものは、そのまま返す。
+    def self.with_title_prefix(text : String, prefix : String) : String
+      return text if prefix.empty?
+
+      envelope = JSON.parse(text).as_h
+      return text unless envelope["command"]?.try(&.as_s?) == NOTIFICATION_COMMAND
+
+      data = JSON.parse(envelope["jsonData"].as_s).as_h
+      data["title"] = JSON::Any.new(prefix + (data["title"]?.try(&.as_s?) || ""))
+      envelope["jsonData"] = JSON::Any.new(data.to_json)
+      envelope.to_json
+    rescue JSON::Error | TypeCastError | KeyError
+      text
     end
   end
 

@@ -84,6 +84,8 @@
   "dashboard.settings.frame.battery_group": "Battery",
   "dashboard.settings.frame.relay_enabled": "Accept notifications from the PC app",
   "dashboard.settings.frame.relay_advertise": "Let the PC app find this device",
+  "dashboard.settings.frame.relay_title_prefix": "Title prefix for notifications from the PC app",
+  "dashboard.settings.frame.relay_title_prefix_note": "Added to the start of the title so you can tell them from this Frame's own notifications.\nLeave empty to add nothing.",
   "dashboard.settings.frame.battery_low": "First warning level (%)",
   "dashboard.settings.frame.battery_critical": "Second warning level (%)",
   "dashboard.settings.frame.auto_update": "Update automatically",
