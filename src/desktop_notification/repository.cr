@@ -29,7 +29,13 @@ module DesktopNotification
 
     OWNER_CHANGED_RULE = "type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus'," \
                          "member='NameOwnerChanged',arg0='#{BUS_NAME}'"
-    MONITOR_RULE = "type='method_call',interface='#{INTERFACE}',member='Notify'"
+    # 監視で受け取るもの。Notify の呼び出しと、通知サービスからの返事である。
+    # 返事には新しい通知の番号が入っている。返事にはインターフェースもメンバーも付かないので、送り主で絞る。
+    MONITOR_RULES = [
+      "type='method_call',interface='#{INTERFACE}',member='Notify'",
+      "type='method_return',sender='#{BUS_NAME}'",
+      "type='error',sender='#{BUS_NAME}'",
+    ]
 
     # つなぎ直すまでの待ち時間。
     RETRY_WAIT = 30.seconds
@@ -240,7 +246,7 @@ module DesktopNotification
           end
           @monitor = connection
           writer = DBus::Writer.new
-          writer.strings([MONITOR_RULE])
+          writer.strings(MONITOR_RULES)
           writer.uint32(0_u32)
           connection.call(DBus::BUS_NAME, DBus::BUS_PATH, "org.freedesktop.DBus.Monitoring", "BecomeMonitor", "asu", writer.to_slice)
           @failure_logged = false
