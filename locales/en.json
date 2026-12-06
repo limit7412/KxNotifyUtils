@@ -289,6 +289,7 @@
   "settings.about.update_open": "Open the release page",
   "settings.about.update_latest": "You are running the latest version",
   "settings.about.update_unchecked": "Updates have not been checked yet",
+  "settings.about.update_checking": "Checking for updates…",
   "settings.about.update_disabled": "Update checking is disabled",
   "notify.update_failed.title": "Could not check for updates",
   "notify.update_failed.body": "Could not fetch the release list from GitHub. Check your network connection.",

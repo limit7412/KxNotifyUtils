@@ -89,6 +89,8 @@ module Runtime
     property on_request_steamvr_register : Proc(Nil) = -> { }
     property on_request_steamvr_unregister : Proc(Nil) = -> { }
     property on_open_notification_settings : Proc(Nil) = -> { }
+    # 情報タブの「更新を確認」を押したとき。トレイメニューの同じ項目と同じ確認を行う。
+    property on_request_update_check : Proc(Nil) = -> { }
     # 情報タブの取得・適用のボタンを押したとき（issue #10 第 2 段階）。
     property on_request_update_action : Proc(Nil) = -> { }
     # 通知先タブの「Steam Frame にインストール…」を押したとき。トレイメニューの同じ項目と同じ画面を開く。
@@ -873,6 +875,9 @@ module Runtime
       update_label = UIng::Label.new(@update_status.call)
       @update_label = update_label
       box.append(update_label, false)
+
+      # トレイメニューを開かなくても確かめられるようにする。結果は上の表示とバルーンに出る。
+      box.append(button(I18n.t("tray.menu.check_update")) { @on_request_update_check.call }, false)
 
       # 新しい版が無いうちは押せない。開く先が無いためである。
       update_button = button(I18n.t("settings.about.update_open")) { open_update_page }

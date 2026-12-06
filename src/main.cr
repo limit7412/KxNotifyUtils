@@ -633,6 +633,7 @@ module KxNotifyUtils
       window.on_request_steamvr_register = -> { register_steamvr }
       window.on_request_steamvr_unregister = -> { unregister_steamvr }
       window.on_open_notification_settings = -> { open_notification_settings }
+      window.on_request_update_check = -> { check_update(manual: true) }
       window.on_request_update_action = -> { request_update_action }
       window.on_open_frame_install = -> { @frame_install_window.try(&.open) }
       window
@@ -831,6 +832,8 @@ module KxNotifyUtils
         return Runtime::I18n.t("settings.about.update_staged", {"version" => tag})
       end
       return Runtime::I18n.t("settings.about.update_downloading") if @update_downloading
+      # 確認はファイバで進む。押してから結果が出るまで前の表示のままだと、押せたのかが分からない。
+      return Runtime::I18n.t("settings.about.update_checking") if @update_checking
 
       if release = @update.available(settings.channel)
         return Runtime::I18n.t("settings.about.update_available", {"version" => release.tag})
@@ -1501,6 +1504,7 @@ module KxNotifyUtils
       hooks.on_steamvr_register = -> { register_steamvr }
       hooks.on_steamvr_unregister = -> { unregister_steamvr }
       hooks.on_open_notification_settings = -> { open_notification_settings }
+      hooks.on_update_check = -> { check_update(manual: true) }
       hooks.on_update_action = -> { request_update_action }
       hooks.on_open_frame_install = -> { @frame_install_window.try(&.open); nil }
       hooks.on_open_url = ->(url : String) { open_with_shell(url); nil }
