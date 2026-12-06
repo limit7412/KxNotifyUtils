@@ -1,8 +1,14 @@
-# Frame 版のダッシュボードのコンテキスト。
+# ダッシュボードのコンテキスト。Frame 版と PC（Windows）版が共有する。
 #
 # SteamVR のダッシュボードにタブを 1 つ出し、中継の状態と直近の通知を見せる。
 # 画面は CPU で描いた画素を IVROverlay へ渡す。ブラウザエンジンも GUI ツールキットも持たない。
-# 描画は canvas.cr の抽象を通し、実装（cairo.cr）は libcairo を実行時に dlopen して使う。
+#
+# 画面の組み立て（view.cr）と進め方（usecase.cr）は両方の版で同じである。版ごとに持つのは次の 3 つになる。
+#
+# - 画面へ出す内容: frame_presenter.cr と pc_presenter.cr が、それぞれの状態から同じ形（models.cr）を作る。
+# - 描画先: canvas.cr の抽象を、Frame 版は cairo.cr（libcairo を実行時に dlopen）、PC 版は gdiplus.cr（GDI+）で実装する。
+# - SteamVR へ出す手段: Frame 版は openvr_overlay.cr が自分で OpenVR を初期化する。
+#   PC 版は shared_openvr_overlay.cr が、SteamVR 連携の接続を借りる。
 #
 # canvas.cr と cairo.cr は KxFrameControllerManager の同名のファイルから移した。
 module Dashboard

@@ -125,6 +125,11 @@ module XSOverlay
       @relay_connected.try(&.call) ? Route::FrameRelay : Route::FrameUdp
     end
 
+    # PC の XSOverlay に届く状態か。UDP で送る設定では分からないので nil を返す。
+    def pc_connected : Bool?
+      @pc_connected.try(&.call)
+    end
+
     private def to_frame? : Bool
       case @destination
       in .pc?    then false

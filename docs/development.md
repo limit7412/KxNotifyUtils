@@ -159,11 +159,15 @@ scripts/build-frame.sh --output /tmp/kx-notify-utils
 scripts/verify-frame.sh /tmp/kx-notify-utils
 ```
 
-ダッシュボードの画面は、実機なしで PNG へ描き出して確かめられる。libcairo2 と fonts-noto-cjk が要る。
+ダッシュボードの画面は、実機なしで PNG へ描き出して確かめられる。Linux では libcairo2 と fonts-noto-cjk が要る。
 
 ```
 crystal run scripts/preview_dashboard.cr -- /tmp/dashboard
 ```
+
+Frame 版と PC 版の両方の場面を、動かしている OS の描画先で描く。Linux では libcairo、Windows では GDI+ である。
+画面の組み立ては同じなので、配置と文字の収まりはどちらの OS でも確かめられる。
+PC 版の実際の字形と文字の幅は GDI+ でしか分からないため、Windows の CI がこのスクリプトを動かし、描いた PNG を成果物（`dashboard-preview`）に残す。
 
 `shards install` は CI で試し直すようにしてある。
 uing の postinstall が libui-ng の静的ライブラリを GitHub から取得しており、この取得は落ちることがあるためである。
@@ -199,6 +203,10 @@ uing の postinstall が libui-ng の静的ライブラリを GitHub から取�
 - Frame 版のバッテリーの通知が出ること。Frame の `/sys/class/power_supply` に、type が Battery で scope が Device でない項目があることを確かめていない
 - Frame 版のダッシュボードのタブが SteamVR に出て、状態が変わると描き直されること。`/opt/steamvr/bin/linuxarm64/libopenvr_api.so` の場所と IVROverlay_028 は KxFrameControllerManager が実機で使っている値である
 - PC 版を中継につないでいる間、Frame 版が障害検知の通知を出さず、切ると出すこと
+- PC 版のダッシュボードのタブが SteamVR に出て、状態が変わると描き直されること。確かめていないのは次の点である
+  - `VRApplication_Background` で初期化したまま `CreateDashboardOverlay` が通ること（Frame 版は同じ種別で作っている）
+  - SteamVR の終了に合わせて終了するとき、タブが残らないこと
+  - GDI+ で描いた画素（PNG は Windows の CI で確かめている）が、SteamVR の中で色と向きを保って見えること
 - SteamVR の起動で自動起動し、終了で一緒に終了すること
 - **SteamVR を起動していない状態で手動起動したとき、SteamVR が起動しないこと**（issue #12）
 - SteamVR より先に手動起動した場合でも、60 秒の再試行で登録と終了の連動が働くこと

@@ -74,6 +74,17 @@ jobs:
         # FFI 宣言のコンパイル確認を兼ねて Windows でも実行する。
         run: crystal spec
 
+      - name: ダッシュボードの画面を GDI+ で描き出す
+        # PC 版のダッシュボードは GDI+ で描く。字形と文字の幅は Windows でしか確かめられないため、
+        # ここで全言語ぶんを PNG にして成果物へ残し、文字が枠に収まっているかを目で見られるようにする。
+        run: crystal run scripts/preview_dashboard.cr -- dashboard-preview
+
+      - name: ダッシュボードの画面を保存する
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: dashboard-preview
+          path: dashboard-preview
+
       - name: 配布用の zip を作る
         # zip を作るのはリリースとプレリリースだけなので、ここで動かさないと
         # scripts/package.ps1 の誤りにリリースの時点まで気付けない。

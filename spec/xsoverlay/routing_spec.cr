@@ -37,6 +37,14 @@ private def routing(destination : XSOverlay::Destination, frame_hmd : Bool, pc_c
 end
 
 describe XSOverlay::RoutingRepository do
+  describe "#pc_connected" do
+    it "PC の XSOverlay に届く状態かを返し、分からないときは nil を返す" do
+      routing(XSOverlay::Destination::Auto, frame_hmd: false, pc_connected: true)[0].pc_connected.should be_true
+      routing(XSOverlay::Destination::Auto, frame_hmd: false, pc_connected: false)[0].pc_connected.should be_false
+      routing(XSOverlay::Destination::Auto, frame_hmd: false, pc_connected: nil)[0].pc_connected.should be_nil
+    end
+  end
+
   describe "destination が pc のとき" do
     it "HMD が Frame でも PC へ送る" do
       repository, pc, frame = routing(XSOverlay::Destination::Pc, frame_hmd: true, pc_connected: false)

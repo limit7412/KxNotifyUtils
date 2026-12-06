@@ -75,14 +75,18 @@ src/
   frame_sources/                   Frame 版が自分で出す通知
     battery.cr                       本体のバッテリーの読み取りと、知らせるときの判断
     runner.cr                        通知元を間隔ごとに確かめて送る。PC 版がつないでいる間の抑止
-  dashboard/                       Frame 版のダッシュボード（SteamVR のタブ）
-    models.cr                        画面へ出す状態と、直近の通知
+  dashboard/                       SteamVR のダッシュボードのタブ（Frame 版と PC 版の両方が使う）
+    models.cr                        画面へ出す内容（札と、直近の通知の行）
+    frame_presenter.cr               Frame 版の状態から画面へ出す内容を作る
+    pc_presenter.cr                  PC 版の状態から画面へ出す内容を作る
+    view.cr                          内容から画面を描く
     canvas.cr                        描画先の抽象
-    cairo.cr                         libcairo を dlopen して描く Canvas 実装
-    view.cr                          状態から画面を描く
-    openvr_ffi.cr                    libopenvr_api.so の FnTable の宣言（IVRSystem、IVROverlay）
+    cairo.cr                         libcairo を dlopen して描く Canvas 実装（Frame 版）
+    gdiplus.cr                       GDI+ で描く Canvas 実装（PC 版）
+    openvr_ffi.cr                    OpenVR の FnTable の宣言（IVRSystem、IVROverlay）
     overlay_repository.cr            タブを SteamVR へ出す手段の抽象
-    openvr_overlay.cr                libopenvr_api.so を dlopen して呼ぶ実装
+    openvr_overlay.cr                libopenvr_api.so を dlopen して呼ぶ実装（Frame 版）
+    shared_openvr_overlay.cr         SteamVR 連携の接続を借りて呼ぶ実装（PC 版）
     usecase.cr                       つなぎ直し、タブの作成、状態が変わったときの描き直し
   frame/                           Frame 版の実行環境
     paths.cr                         設定、ログ、ユニットの置き場所（XDG）
@@ -130,7 +134,21 @@ Frame 版は入口が別（`src/frame_main.cr`）で、Windows 版と同じソ�
 共有しているのは、XSOverlay への WebSocket 送信、外部サービスの障害検知の取得と比較、更新の確認、ログ、文言の仕組みである。
 Windows 版の中継（`notify/usecase`）は Frame 版では使わない。アプリごとのルールと睡眠時の停止を持ち、設定の型ごと持ち込むことになるためで、Frame 版の通知元は `frame_sources/runner.cr` が決まった形で送る。
 
-ダッシュボードの描画は `Canvas` の抽象を通す。画面の組み立て（`view.cr`）は OS に依存せず、依存するのは `Canvas` の実装と、SteamVR へ出す手段だけである。
+ダッシュボードのタブは、Frame 版と PC 版が同じ画面（`view.cr`）と同じ進め方（`usecase.cr`）を使う。
+版ごとに持つものは 3 つある。
+
+| | Frame 版 | PC 版 |
+|---|---|---|
+| 画面へ出す内容 | `frame_presenter.cr`（XSOverlay、PC 版からの中継、バッテリー） | `pc_presenter.cr`（通知の送り先、中継、システムヘルス） |
+| 描画先（`Canvas` の実装） | `cairo.cr`（libcairo を実行時に読み込む） | `gdiplus.cr`（GDI+） |
+| SteamVR へ出す手段 | `openvr_overlay.cr`（自分で OpenVR を初期化する） | `shared_openvr_overlay.cr`（SteamVR 連携の接続を借りる） |
+
+画面へ出す内容は、札（見出し、状態を表す 1 行、良し悪し）の並びと、直近の通知の行の並びである。
+札の中身は版ごとに違うが、画面はこの形だけを見て描くので、札を足しても画面の側は変わらない。
+
+PC 版が接続を借りるのは、OpenVR の初期化がプロセスに 1 つだからである。
+PC 版は SteamVR への登録と終了の検知のために既に初期化しており（`steamvr/openvr_repository.cr`）、タブはそこから `IVROverlay` の FnTable だけを受け取る。
+終了のイベントも、接続の持ち主である SteamVR 連携だけが読む。両方が読むと、片方が取り出したイベントをもう片方は受け取れない。
 ビルドと配布は `scripts/build-frame.sh`、`scripts/verify-frame.sh`、`scripts/package-frame.sh`、`packaging/` が受け持つ。
 
 `src/` の外に、集約サーバー（`status-server/`）がある。
@@ -285,7 +303,7 @@ GPU の計測値のように、GPU が応答を止めると取得も戻らなく
 - **libui-ng とトレイの共存**：`uiMainStep(0)` を主ループから呼ぶ形で、UI スレッド 1 本に収めた。専用スレッドへの分離はしていない。
 - **libui-ng の後始末**：終了時に `uiUninit` を呼ばない（issue #91）。`uiUninit` は解放されていない確保が残っていると `abort()` でプロセスを落とす。設定ウィンドウは閉じても隠すだけで破棄しないため、終了の時点では必ず確保が残る。`uiUninit` が片付けるものは、プロセスの終了とともに OS が片付ける。
 - **openvr のインターフェースバージョン**：`IVRSystem_026` と `IVRApplications_008` に固定した。FnTable の並びは `openvr_capi.h` から機械的に写している。起動時に `VR_IsInterfaceVersionValid` で検証し、通らなければ SteamVR 連携を無効にして常駐を続ける。
-- **OpenVR の初期化の種別**：`VRApplication_Background` で初期化する。SteamVR が動いていないときに SteamVR を起こさず、初期化のほうを失敗させる種別はこれだけである。`VRApplication_Overlay` では、設定を見たいだけの手動起動でも SteamVR が起動してしまう（issue #12）。本ツールが OpenVR に求めるのは vrmanifest の登録と自動起動の設定、そして `VREvent_Quit` の受け取りだけで、オーバーレイの描画は行わないため `IVROverlay` を使っていない。この 3 つはいずれも Background で足りる。SteamVR が動いていないことは `VRInitError_Init_NoServerForBackgroundApp` という初期化の失敗として表れるので、この番号だけは異常として扱わず、60 秒ごとの再試行を続ける。vrmanifest に書く `is_dashboard_overlay` はこれとは別物であり、そのままにしてある。あちらは SteamVR がアプリをどう分類し、自動起動でどう扱うかを決めるもので、アプリ自身が `VR_Init` へ渡す種別とは関係しない。
+- **OpenVR の初期化の種別**：`VRApplication_Background` で初期化する。SteamVR が動いていないときに SteamVR を起こさず、初期化のほうを失敗させる種別はこれだけである。`VRApplication_Overlay` では、設定を見たいだけの手動起動でも SteamVR が起動してしまう（issue #12）。本ツールが OpenVR に求めるのは vrmanifest の登録と自動起動の設定、`VREvent_Quit` の受け取り、そしてダッシュボードのタブである。Frame 版はタブを Background のまま作っており、PC 版も同じ種別のまま `IVROverlay_028` を使う。PC 版のタブが Background で作れることは実機では確かめていない（docs/development.md）。SteamVR が動いていないことは `VRInitError_Init_NoServerForBackgroundApp` という初期化の失敗として表れるので、この番号だけは異常として扱わず、60 秒ごとの再試行を続ける。vrmanifest に書く `is_dashboard_overlay` はこれとは別物であり、そのままにしてある。あちらは SteamVR がアプリをどう分類し、自動起動でどう扱うかを決めるもので、アプリ自身が `VR_Init` へ渡す種別とは関係しない。
 - **SteamVR が動いていないときの登録**：行えないものとして扱い、操作そのものを押せなくする。OpenVR の `IVRApplications` は vrserver が動いていないと使えず、#12 で Background 初期化へ変えてから、SteamVR を起動していない手動起動が普通の状態になった。トレイのメニューは以前から `steamvr_available` で無効にしていたが、設定ウィンドウのボタンは押せたままで、押すと黙って失敗しエラー通知が出るだけだった。両方を同じ条件で無効にする。SteamVR の設定ファイル（`appconfig.json` の `manifest_paths` と `vrappconfig/<app_key>.vrappconfig` の `autolaunch`）へ直に書けば非起動時でも登録はできるが、採らない。SteamVR は設定をメモリに持ち終了時に書き戻すため、動いている間に書いても消える（[ValveSoftware/openvr#1537](https://github.com/ValveSoftware/openvr/issues/1537)）。動いていない間に限れば書けるが、`appconfig.json` には他のアプリの登録も入っており、こちらが形式を読み違えるとそれらを巻き添えにする。文書化されていない私有の設定ファイルを書く危険に対して、得られるのは「SteamVR を起動する前に登録できる」ことだけである。
 - **openvrpaths.vrpath の形式差**：`runtime` 配列を一次の情報源とし、読めない場合は `%ProgramFiles(x86)%\Steam\steamapps\common\SteamVR` を試すフォールバックを足した。
 - **アプリ別ルールの一覧ウィジェット**：Table と編集フォームの組み合わせにした。並べ替えに意味があるため、上下の移動ボタンを付けている。当初はドロップダウンと編集フォームの組み合わせで始めたが、一覧なのに開くまで全体が見えず、上下の移動ボタンを押しても結果がその場で見えなかったため Table へ移した（issue #36）。先勝ちマッチのため並び順そのものが設定の意味を持つのに、その並びが隠れていたことになる。列は「順 / match_app_id / 上書き」の 3 つで、どのルールが実質空なのかも一覧から分かる。Table はモデルベースであり、行数とセルの中身は `SettingsWindow` が持つルールの配列から読み、行の増減は通知で伝える。

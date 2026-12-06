@@ -4,6 +4,10 @@ require "uing"
 require "./config/models"
 require "./config/repository"
 require "./config/usecase"
+require "./dashboard/gdiplus"
+require "./dashboard/pc_presenter"
+require "./dashboard/shared_openvr_overlay"
+require "./dashboard/usecase"
 require "./error/usecase"
 require "./notify/models"
 require "./notify/repository"
@@ -18,6 +22,7 @@ require "./frame_install/progress"
 require "./frame_install/ssh_repository"
 require "./frame_install/usecase"
 require "./runtime/frame_install_window"
+require "./runtime/history_rows"
 require "./runtime/history_window"
 require "./runtime/settings_window"
 require "./runtime/tray"
@@ -151,6 +156,8 @@ module KxNotifyUtils
       @health_slot = SourceSlot.new(@health_source, "system_health")
       @source_slots = [@win_slot, @status_slot, @health_slot]
       @sinks = [] of Notify::PostRepository
+      # 通知の送り先を決めているシンク。ダッシュボードが、いまの送り先を読むために持つ。
+      @routing = nil.as(XSOverlay::RoutingRepository?)
       # 通知先を組み直すかどうかの判断に使う、直前に適用したシンク設定。
       @sink_signature = ""
       # SteamVR の同期が必要だったのに終わっていないか。再試行の判断に使う。
@@ -227,6 +234,10 @@ module KxNotifyUtils
       @frame_install = FrameInstall::Usecase.new(FrameInstall::HttpDevkit.new, FrameInstall::OpenSsh.new, VERSION)
       @frame_install_progress = FrameInstall::Progress.new
       @frame_install_window = nil.as(Runtime::FrameInstallWindow?)
+      # SteamVR のダッシュボードのタブ。設定で切っている間は持たない。
+      @dashboard = nil.as(Dashboard::Usecase?)
+      # タブの描画先。描き直すたびに作り直さず、1 つを使い回す。
+      @dashboard_canvas = nil.as(Dashboard::GdiplusCanvas?)
       @stopping = false
     end
 
@@ -373,6 +384,7 @@ module KxNotifyUtils
       @icons.clear
       build_sources(root)
       rebuild_sinks(root)
+      sync_dashboard(root)
       # チャンネルを変えたら確かめ直す。
       # 直前の結果は別のチャンネルのものであり、次の確認まで表示に残すわけにはいかない。
       check_update unless @update.checked?(root.update.channel)
@@ -483,11 +495,13 @@ module KxNotifyUtils
 
       @sinks.each(&.stop)
       @sinks.clear
+      @routing = nil
       @sink_signature = signature
       return unless settings.enabled
 
       sink = XSOverlay::RoutingRepository.build(settings, -> { @steamvr.frame_hmd? }, VERSION)
       @sinks << sink
+      @routing = sink
       sink.start
       Log.info do
         "通知先を組み立てた: #{sink.sink_id} " \
@@ -1413,6 +1427,103 @@ module KxNotifyUtils
       "#{memory} / #{gpu}"
     end
 
+    # ダッシュボードのタブを、設定の有効と無効に合わせる。
+    private def sync_dashboard(root : ::Config::Root) : Nil
+      if root.dashboard.enabled
+        @dashboard ||= build_dashboard
+      else
+        @dashboard.try(&.stop)
+        @dashboard = nil
+      end
+    end
+
+    # SteamVR のダッシュボードのタブを組み立てる。
+    #
+    # 画面（Dashboard::View）と進め方（Dashboard::Usecase）は Frame 版と同じものを使う。
+    # PC 版が用意するのは、OpenVR の接続を借りる口、GDI+ の描画先、画面へ出す内容の 3 つである。
+    private def build_dashboard : Dashboard::Usecase
+      translate = ->(key : String, vars : Hash(String, String)) { Runtime::I18n.t(key, vars) }
+      presenter = Dashboard::PcPresenter.new(translate)
+      font = Runtime::I18n.t("dashboard.font_family_windows")
+      Dashboard::Usecase.new(
+        Dashboard::SharedOpenVROverlay.new(
+          -> { @openvr.opened? },
+          -> { @openvr.session },
+          ->(version : String) { @openvr.interface(version) },
+        ),
+        Dashboard::View.new(translate),
+        Runtime::I18n.t("dashboard.tab_name"),
+        -> do
+          canvas = @dashboard_canvas ||= Dashboard::GdiplusCanvas.create(Dashboard::View::WIDTH, Dashboard::View::HEIGHT)
+          canvas.try(&.font_family=(font))
+          canvas.as(Dashboard::Canvas?)
+        end,
+        -> { presenter.snapshot(dashboard_state) },
+      )
+    end
+
+    # ダッシュボードへ出す、いまの状態。
+    private def dashboard_state : Dashboard::PcState
+      Dashboard::PcState.new(
+        version: VERSION,
+        sink: dashboard_sink,
+        relay: dashboard_relay,
+        health: dashboard_health,
+        recent: @relay.history.entries.map do |entry|
+          Dashboard::PcRecent.new(
+            entry.at,
+            Runtime::HistoryRows.app_label(entry),
+            Runtime::HistoryRows.single_line(entry.title),
+            entry.outcome.delivered?,
+          )
+        end,
+      )
+    end
+
+    private def dashboard_sink : Dashboard::PcState::Sink
+      routing = @routing
+      return Dashboard::PcState::Sink::Disabled unless routing
+
+      case routing.route
+      in .frame_relay? then Dashboard::PcState::Sink::FrameRelay
+      in .frame_udp?   then Dashboard::PcState::Sink::FrameUdp
+      in .pc?
+        case routing.pc_connected
+        in true  then Dashboard::PcState::Sink::PcConnected
+        in false then Dashboard::PcState::Sink::PcDisconnected
+        in nil   then Dashboard::PcState::Sink::PcUdp
+        end
+      end
+    end
+
+    # 一時停止を先に見る。中継の側も、一時停止していれば睡眠中かどうかを見ずに止める。
+    private def dashboard_relay : Dashboard::PcState::Relay
+      return Dashboard::PcState::Relay::Paused if @relay.paused
+      @sleep_reason.none? ? Dashboard::PcState::Relay::Running : Dashboard::PcState::Relay::Sleeping
+    end
+
+    private def dashboard_health : Dashboard::PcState::Health?
+      return nil unless @health_source.started?
+
+      samples = @health_source.last_samples
+      Dashboard::PcState::Health.new(
+        samples[SystemHealth::Metric::MEMORY_PHYSICAL_USAGE]?.try(&.round.to_i),
+        samples[SystemHealth::Metric::GPU_TEMPERATURE]?.try(&.round.to_i),
+      )
+    end
+
+    # ダッシュボードの 1 拍。
+    #
+    # ここで出た例外はトレイ通知にしない。主ループの 1 拍ごとに通るため、同じ例外が続くと通知で埋まる。
+    # タブは見るためのもので、無くても通知は届く。ログへ残してタブを止める。
+    # 設定を保存するか読み込み直すと、組み立て直して試し直す。
+    private def step_dashboard : Nil
+      @dashboard.try(&.tick)
+    rescue exception
+      Log.error(exception: exception) { "ダッシュボードの処理で例外が出たため、タブを止める" }
+      @dashboard = nil
+    end
+
     private def steamvr_status_label : String
       return Runtime::I18n.t("status.steamvr.disconnected") unless @openvr.opened?
       Runtime::I18n.t(@steamvr.registered? ? "status.steamvr.registered" : "status.steamvr.unregistered")
@@ -1454,6 +1565,7 @@ module KxNotifyUtils
       retry_records if @scheduler.retry_record?
       check_update if @scheduler.check_update?
       @scheduler.step
+      step_dashboard
       # 他のファイバへ実行を渡す。WebSocket の接続維持はここで進む。
       Fiber.yield
     end
@@ -1540,6 +1652,8 @@ module KxNotifyUtils
       @sinks.each { |sink| sink.stop rescue nil }
       @source_slots.each { |slot| slot.repository.stop rescue nil if slot.started }
       @tray.stop rescue nil
+      # タブは接続を閉じる前に消す。閉じた後では SteamVR へ伝えられない。
+      @dashboard.try(&.stop) rescue nil
       @openvr.close rescue nil
       # libui-ng の後始末（UIng.uninit）は呼ばない（issue #91）。
       #

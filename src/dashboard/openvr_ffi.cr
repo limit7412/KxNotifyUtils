@@ -11,6 +11,9 @@ module Dashboard
   #
   # Windows 版の src/steamvr/ffi.cr とは別に持つ。あちらは openvr_api.dll を LoadLibrary で読み、
   # 使うインターフェースも IVRApplications が中心で、共有できる部分が少ない。
+  #
+  # IVROverlay の FnTable と定数は OS に依らない。PC 版（shared_openvr_overlay.cr）もここの宣言を使う。
+  # VREvent と IVRSystem の FnTable を使うのは Frame 版（openvr_overlay.cr）だけである。
   lib LibOpenVROverlay
     # EVRApplicationType_VRApplication_Background
     #
