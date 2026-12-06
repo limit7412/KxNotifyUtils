@@ -6,7 +6,7 @@ private class RecordingSystemctl < Frame::Systemd::Systemctl
   getter calls = [] of Array(String)
   property fail = [] of String
 
-  def run(arguments : Array(String)) : Bool
+  def run(arguments : Array(String), quiet : Bool = false) : Bool
     @calls << arguments
     !@fail.includes?(arguments.first)
   end
@@ -51,6 +51,59 @@ describe Frame::Systemd do
       units.keys.should eq [
         Frame::Systemd::UNIT_NAME, Frame::Systemd::UPDATE_UNIT_NAME, Frame::Systemd::UPDATE_TIMER_NAME,
       ]
+    end
+  end
+
+  # リンクを作る権限は Windows では普通のユーザーに無い。Frame 版が動くのは Linux だけである。
+  {% unless flag?(:windows) %}
+    describe ".autostart_enabled?" do
+      it "enable が置くリンクがあれば有効、無ければ無効と読む" do
+        with_unit_directory do |directory|
+          Frame::Systemd.autostart_enabled?(directory).should be_false
+
+          wants = File.join(directory, "default.target.wants")
+          Dir.mkdir_p(wants)
+          # リンクの先が無くても、リンクがあれば有効である。systemd もリンクの有無で決める。
+          File.symlink(File.join(directory, Frame::Systemd::UNIT_NAME), File.join(wants, Frame::Systemd::UNIT_NAME))
+          Frame::Systemd.autostart_enabled?(directory).should be_true
+        end
+      end
+    end
+  {% end %}
+
+  describe ".set_autostart" do
+    it "enable と disable を呼び、起動と停止はしない" do
+      systemctl = RecordingSystemctl.new
+
+      Frame::Systemd.set_autostart(true, systemctl).should be_true
+      Frame::Systemd.set_autostart(false, systemctl).should be_true
+      systemctl.calls.should eq [
+        ["enable", "--quiet", Frame::Systemd::UNIT_NAME],
+        ["disable", "--quiet", Frame::Systemd::UNIT_NAME],
+      ]
+    end
+
+    it "systemctl が失敗したら false を返す" do
+      systemctl = RecordingSystemctl.new
+      systemctl.fail = ["disable"]
+      Frame::Systemd.set_autostart(false, systemctl).should be_false
+    end
+  end
+
+  describe ".start と .stop" do
+    it "起動は、回数の制限を解いてから行う。解けなくても起動する" do
+      systemctl = RecordingSystemctl.new
+      systemctl.fail = ["reset-failed"]
+
+      Frame::Systemd.start(systemctl).should be_true
+      systemctl.calls.should eq [["reset-failed", Frame::Systemd::UNIT_NAME], ["start", Frame::Systemd::UNIT_NAME]]
+    end
+
+    it "停止は、自動起動の設定に触らない" do
+      systemctl = RecordingSystemctl.new
+
+      Frame::Systemd.stop(systemctl).should be_true
+      systemctl.calls.should eq [["stop", Frame::Systemd::UNIT_NAME]]
     end
   end
 

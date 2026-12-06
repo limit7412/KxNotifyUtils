@@ -107,10 +107,35 @@ PC 版の設定ウィンドウを開き、通知先タブの「Frame 版の共�
 | `kx-notify-utils token` | 共有トークンを表示する |
 | `kx-notify-utils token --reset` | 共有トークンを作り直して常駐を起動し直す。PC 版の設定も書き換える必要がある |
 | `kx-notify-utils update` | 新しい版があれば置き換えて常駐を起動し直す |
+| `kx-notify-utils start` | 常駐を起動する。ダッシュボードから終了した常駐や、自動起動を切った常駐を戻すときに使う |
+| `kx-notify-utils stop` | 常駐を止める。自動起動の設定は変えない |
+| `kx-notify-utils autostart` | 自動起動が有効かを表示する。`on` か `off` を付けると切り替える |
 | `kx-notify-utils uninstall` | ユニットを止めて消す。実行ファイルと設定ファイルは残す |
 | `kx-notify-utils version` | 版を表示する |
 
 `run` は常駐の本体で、systemd のユニットが呼ぶ。
+
+## 自動起動と、起動と終了
+
+`install` は常駐を systemd のユーザーユニットとして登録し、自動起動を有効にする。Frame を起動してログインすると、常駐が始まる。
+
+自動起動は次のどちらかで切り替える。切り替えても、いま動いている常駐は止まらないし、始まらない。
+
+- ダッシュボードの設定画面の「全般」にある「Frame の起動時に自動で起動」
+- `kx-notify-utils autostart on`、`kx-notify-utils autostart off`
+
+自動起動の状態は、systemd のユニットが有効かどうかそのものである。設定ファイルには持たない。
+自動更新のタイマーは、自動起動を切っても動き続ける。常駐が動いていないときの更新は、実行ファイルを置き換えるだけで、常駐を起動しない。
+
+常駐を終えるには、設定画面の「全般」にある「KxNotifyUtils を終了」を 2 回続けて押すか、`kx-notify-utils stop` を実行する。
+終えた常駐は、次のどれかで戻る。
+
+- Frame を起動し直す（自動起動が有効な場合）
+- VR のメニューの「プログラムを起動」から KxNotifyUtils を選ぶ
+- `kx-notify-utils start` を実行する
+
+「プログラムを起動」の一覧に出すために、`install` は `~/.local/share/applications/kx-notify-utils.desktop` を置く。
+選ぶと `kx-notify-utils start` が走る。常駐が既に動いていれば、何も起きない。`uninstall` はこのファイルも消す。
 
 ## 中継の動き
 
@@ -215,7 +240,7 @@ Frame には設定ウィンドウが無いので、設定を変える画面は�
 
 | タブ | 置いてある項目 | 設定ファイルの項目 |
 | --- | --- | --- |
-| 全般 | ログレベル、言語、自動で更新するか、更新を追うチャンネル | `log_level`、`language`、`update` |
+| 全般 | ログレベル、言語、自動で更新するか、更新を追うチャンネル、自動起動の入切、常駐の終了 | `log_level`、`language`、`update`（自動起動と終了は設定ファイルに持たない） |
 | 睡眠時の停止 | スケジュール、手動のおやすみモードを続ける時間 | `sleep` |
 | 監視対象 | デスクトップの通知、バッテリー、外部サービスの障害検知 | `desktop`、`battery`、`service_status` |
 | 通知先 | XSOverlay の WebSocket のポート | `xsoverlay` |

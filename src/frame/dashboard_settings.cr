@@ -43,9 +43,24 @@ module Frame
       property on_toggle_pause : Proc(Nil) = -> { }
       property on_toggle_sleep : Proc(Nil) = -> { }
       property on_send_test : Proc(::Config::Resolved, Nil) = ->(_settings : ::Config::Resolved) { }
+
+      # 自動起動が有効か。常駐が systemd のユニットとして入っていなければ nil を返す。
+      property autostart : Proc(Bool?) = -> { nil.as(Bool?) }
+      # 自動起動を切り替える。切り替えられたら true を返す。
+      property on_set_autostart : Proc(Bool, Bool) = ->(_enabled : Bool) { false }
+      # 常駐を終える。
+      property on_quit : Proc(Nil) = -> { }
     end
 
+    # 終了のボタンを 1 回押してから、もう 1 回を待つ長さ。過ぎたら押す前へ戻す。
+    QUIT_CONFIRM = 5.seconds
+
+    KEY_AUTOSTART = "runtime.autostart"
+    KEY_QUIT      = "runtime.quit"
+
     getter hooks : Hooks
+
+    @quit_armed_at : Time::Instant? = nil
 
     # current はいまの設定を返す。save は設定を書き出して反映し、できなかったときは理由の文を返す。
     def initialize(
@@ -114,6 +129,8 @@ module Frame
 
     # 行やボタンが押された。direction は -1（前、減らす）、0（切り替え、押す）、1（次、増やす）。
     def press(key : String, direction : Int32) : Nil
+      # 終了の確かめは、続けて押したときだけ通す。ほかを押したら、押す前へ戻す。
+      @quit_armed_at = nil unless key == KEY_QUIT
       case key
       when KEY_SAVE    then save
       when KEY_DISCARD then discard
@@ -188,6 +205,45 @@ module Frame
       heading(t("settings.general.update_group"))
       check("update.auto_update", t("dashboard.settings.frame.auto_update"))
       choice("update_channel", t("settings.general.update_channel"), UPDATE_CHANNELS, "update_channel")
+
+      resident_rows
+    end
+
+    # 自動起動の切り替えと、常駐の終了。
+    #
+    # どちらも設定ファイルの項目ではない。自動起動は systemd のユニットの状態であり、終了は操作である。
+    # 保存を待たず、押したときに働く。
+    private def resident_rows : Nil
+      heading(t("dashboard.settings.frame.resident_group"))
+      autostart = @hooks.autostart.call
+      @rows << Dashboard::Setting.new(
+        KEY_AUTOSTART, t("dashboard.settings.frame.autostart"), Dashboard::SettingKind::Toggle, on: autostart || false)
+      if autostart.nil?
+        note(t("dashboard.settings.frame.autostart_not_installed"))
+      else
+        @press[KEY_AUTOSTART] = ->(_direction : Int32) do
+          @message = t("dashboard.settings.frame.autostart_failed") unless @hooks.on_set_autostart.call(!autostart)
+        end
+      end
+
+      # 押し間違いで常駐を止めないよう、2 回押して終える。
+      armed = quit_armed?
+      label = t(armed ? "dashboard.settings.frame.quit_confirm" : "dashboard.settings.frame.quit")
+      button(KEY_QUIT, label) do
+        if quit_armed?
+          @message = t("dashboard.settings.frame.quitting")
+          @hooks.on_quit.call
+        else
+          @quit_armed_at = Time.instant
+          # 終えたあとの戻し方は、押したときに下の帯へ出す。常に出しておくと、この枠が 1 枚に収まらない。
+          @message = t("dashboard.settings.frame.quit_note")
+        end
+      end
+    end
+
+    private def quit_armed? : Bool
+      armed_at = @quit_armed_at
+      !armed_at.nil? && Time.instant - armed_at < QUIT_CONFIRM
     end
 
     private def sources_tab : Nil
