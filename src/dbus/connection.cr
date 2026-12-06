@@ -55,7 +55,8 @@ module DBus
         return nil
       end
 
-      env["XDG_RUNTIME_DIR"]?.presence.try { |directory| File.join(directory, "bus") }
+      # 区切りは "/" と決めて書く。バスがあるのは Linux で、File.join は動かしている OS の区切りを使う。
+      env["XDG_RUNTIME_DIR"]?.presence.try { |directory| "#{directory.rstrip('/')}/bus" }
     end
 
     # アドレスの値は、英数字と一部の記号以外を %XX で書く。
