@@ -677,11 +677,13 @@ end
       Dashboard::Icon.render(canvas)
 
       pixels = canvas.rgba
-      # 角は丸めてあり、外側は透ける。
+      # 地は余白を空けて丸めてあり、外側は透ける。
       gdiplus_pixel(pixels, size, 0, 0)[3].should eq 0_u8
-      # 縁の内側は背景の色、釣鐘の中は白である。
-      gdiplus_pixel(pixels, size, size // 2, 4).should eq({0x1f_u8, 0x2a_u8, 0x37_u8, 0xff_u8})
-      gdiplus_pixel(pixels, size, size // 2, size // 2).should eq({0xff_u8, 0xff_u8, 0xff_u8, 0xff_u8})
+      gdiplus_pixel(pixels, size, size // 2, 2)[3].should eq 0_u8
+      # 余白の内側は地の色、受け皿の線の上は印の色である。
+      gdiplus_pixel(pixels, size, size // 2, 14).should eq({0x1f_u8, 0x23_u8, 0x2b_u8, 0xff_u8})
+      rim_y = (size * (0.5 + Dashboard::Icon::RIM_Y)).to_i
+      gdiplus_pixel(pixels, size, size // 2 + 13, rim_y).should eq({0x5a_u8, 0xa9_u8, 0xff_u8, 0xff_u8})
     end
 
     it "ダッシュボードの画面を描いて PNG へ書き出す" do
