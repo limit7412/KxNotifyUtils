@@ -94,8 +94,8 @@ module Update
     #
     # 名前で絞るのは、リリースに別のアセットが増えても取り違えないためである。
     # 大きさを見るのは、宣言と実物の食い違いを取得の側で打ち切れるようにするためである。
-    def self.parse?(name : String, url : String, digest : String?, size : Int64) : Asset?
-      return nil unless name == ASSET_NAME
+    def self.parse?(name : String, url : String, digest : String?, size : Int64, asset_name : String = ASSET_NAME) : Asset?
+      return nil unless name == asset_name
       return nil unless size > 0
       return nil unless digest && digest.starts_with?(DIGEST_PREFIX)
 
@@ -148,4 +148,8 @@ module Update
 
   # リリースに添付される実行ファイルの名前（PR #9、PR #11）。
   ASSET_NAME = "KxNotifyUtils.exe"
+
+  # リリースに添付される、Steam Frame（aarch64 の Linux）向けの実行ファイルの名前。
+  # Frame 版の更新はこちらを探す。名前は scripts/build-frame.sh と CI が決めている。
+  FRAME_ASSET_NAME = "kx-notify-utils-linux-aarch64"
 end

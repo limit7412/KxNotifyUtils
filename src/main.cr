@@ -477,7 +477,7 @@ module KxNotifyUtils
       @sink_signature = signature
       return unless settings.enabled
 
-      sink = XSOverlay::RoutingRepository.build(settings, -> { @steamvr.frame_hmd? })
+      sink = XSOverlay::RoutingRepository.build(settings, -> { @steamvr.frame_hmd? }, VERSION)
       @sinks << sink
       sink.start
       Log.info do

@@ -89,3 +89,68 @@ jobs:
             ${{ steps.package.outputs.path }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Frame 版（aarch64 の Linux 向け）をビルドし、同じリリースへ添付する。
+  # Windows 版とは別のジョブにして、片方が落ちてももう片方の添付は進める。
+  build-frame:
+    name: ビルド (Frame 版, aarch64 Linux)
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      # リリースへの添付に必要
+      contents: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: バージョンを決める
+        id: version
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          TAG_NAME: ${{ github.event.release.tag_name }}
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+        run: |
+          set -euo pipefail
+
+          if [ "$EVENT_NAME" = "release" ]; then
+            VERSION="$TAG_NAME"
+          else
+            # 手動実行でバージョンを渡さなかった場合は空のままにする。
+            # ソースの既定値でビルドされ、リリース版と見分けが付く。
+            VERSION="${INPUT_VERSION:-}"
+          fi
+
+          # タグに v を付ける運用へ変わっても読めるよう、先頭の v は落とす
+          VERSION="${VERSION#v}"
+
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "バージョン: ${VERSION:-(ソースの既定値)}"
+
+      - uses: $/.github/actions/build-linux-aarch64
+        with:
+          version: ${{ steps.version.outputs.version }}
+
+      - name: 配布用の tar.gz を作る
+        id: package
+        # packaging/get.sh が取ってくる。中身と名前は scripts/package-frame.sh が決める。
+        env:
+          INPUT_VERSION: ${{ steps.version.outputs.version }}
+        run: ./scripts/package-frame.sh --version "$INPUT_VERSION"
+
+      - name: 成果物を保存する
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: KxNotifyUtils-frame-${{ steps.version.outputs.version || 'dev' }}
+          path: |
+            kx-notify-utils-linux-aarch64
+            ${{ steps.package.outputs.path }}
+
+      - name: リリースへ添付する
+        if: github.event_name == 'release'
+        uses: softprops/action-gh-release@v3.0.5
+        with:
+          # 実行ファイル単体の添付は外さない。Frame 版の更新が名前で探している。
+          files: |
+            kx-notify-utils-linux-aarch64
+            ${{ steps.package.outputs.path }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

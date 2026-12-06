@@ -197,6 +197,34 @@ describe Update::GitHubRepository do
       releases.first.asset.should be_nil
     end
 
+    it "アセットの名前を指定すれば、Frame 版の実行ファイルを拾う" do
+      body = %([{
+        "tag_name": "1.0.0",
+        "html_url": "https://example.test/1.0.0",
+        "assets": [
+          {
+            "name": "KxNotifyUtils.exe",
+            "browser_download_url": "https://example.test/download/KxNotifyUtils.exe",
+            "digest": "sha256:#{"a" * 64}",
+            "size": 1024
+          },
+          {
+            "name": "kx-notify-utils-linux-aarch64",
+            "browser_download_url": "https://example.test/download/kx-notify-utils-linux-aarch64",
+            "digest": "sha256:#{"b" * 64}",
+            "size": 2048
+          }
+        ]
+      }])
+
+      frame = Update::GitHubRepository.parse(body, Update::FRAME_ASSET_NAME).first.asset.not_nil!
+      frame.digest.should eq "b" * 64
+      frame.size.should eq 2048
+
+      # 既定では Windows 版の実行ファイルを拾う。
+      Update::GitHubRepository.parse(body).first.asset.not_nil!.digest.should eq "a" * 64
+    end
+
     it "名前の違うアセットは扱わない" do
       releases = Update::GitHubRepository.parse(%([{
         "tag_name": "1.0.0",

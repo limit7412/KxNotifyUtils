@@ -142,7 +142,97 @@ describe XSOverlay::RoutingRepository do
     frame.stopped?.should be_true
   end
 
+  describe "中継があるとき" do
+    it "Frame へ送るときは、中継に接続できていれば中継へ送る" do
+      pc = RecordingSink.new("pc")
+      frame = RecordingSink.new("frame")
+      relay = RecordingSink.new("relay")
+      repository = XSOverlay::RoutingRepository.new(
+        XSOverlay::Destination::Frame, pc, frame, -> { false }, nil, relay, -> { true })
+
+      repository.send_message(routed_message).should be_true
+      relay.sent.size.should eq 1
+      frame.sent.should be_empty
+      pc.sent.should be_empty
+    end
+
+    it "中継に接続できていなければ UDP で送る" do
+      pc = RecordingSink.new("pc")
+      frame = RecordingSink.new("frame")
+      relay = RecordingSink.new("relay")
+      repository = XSOverlay::RoutingRepository.new(
+        XSOverlay::Destination::Frame, pc, frame, -> { false }, nil, relay, -> { false })
+
+      repository.send_message(routed_message).should be_true
+      frame.sent.size.should eq 1
+      relay.sent.should be_empty
+    end
+
+    it "中継への送信に失敗したら UDP で送り直す" do
+      pc = RecordingSink.new("pc")
+      frame = RecordingSink.new("frame")
+      relay = RecordingSink.new("relay")
+      relay.fail = true
+      repository = XSOverlay::RoutingRepository.new(
+        XSOverlay::Destination::Frame, pc, frame, -> { false }, nil, relay, -> { true })
+
+      repository.send_message(routed_message).should be_true
+      frame.sent.size.should eq 1
+    end
+
+    it "auto では、PC に接続できていれば中継を使わない" do
+      pc = RecordingSink.new("pc")
+      frame = RecordingSink.new("frame")
+      relay = RecordingSink.new("relay")
+      repository = XSOverlay::RoutingRepository.new(
+        XSOverlay::Destination::Auto, pc, frame, -> { true }, -> { true }, relay, -> { true })
+
+      repository.route.should eq XSOverlay::RoutingRepository::Route::Pc
+      repository.send_message(routed_message).should be_true
+      pc.sent.size.should eq 1
+      relay.sent.should be_empty
+    end
+
+    it "auto では、PC に接続できず HMD が Frame なら中継へ送る" do
+      pc = RecordingSink.new("pc")
+      frame = RecordingSink.new("frame")
+      relay = RecordingSink.new("relay")
+      repository = XSOverlay::RoutingRepository.new(
+        XSOverlay::Destination::Auto, pc, frame, -> { true }, -> { false }, relay, -> { true })
+
+      repository.route.should eq XSOverlay::RoutingRepository::Route::FrameRelay
+    end
+
+    it "auto と frame では中継を始め、pc では始めない" do
+      started = {XSOverlay::Destination::Auto, XSOverlay::Destination::Frame, XSOverlay::Destination::Pc}.map do |destination|
+        relay = RecordingSink.new("relay")
+        repository = XSOverlay::RoutingRepository.new(
+          destination, RecordingSink.new("pc"), RecordingSink.new("frame"), -> { false }, nil, relay, -> { false })
+        repository.start
+        relay.started?
+      end
+
+      started.should eq({true, true, false})
+    end
+
+    it "止めるときは中継も止める" do
+      relay = RecordingSink.new("relay")
+      repository = XSOverlay::RoutingRepository.new(
+        XSOverlay::Destination::Auto, RecordingSink.new("pc"), RecordingSink.new("frame"), -> { false }, nil, relay, -> { false })
+      repository.stop
+
+      relay.stopped?.should be_true
+    end
+  end
+
   describe ".build" do
+    it "共有トークンが空なら中継を作らず、Frame へは UDP で送る" do
+      settings = XSOverlay::Settings.from_json(%({"destination": "frame", "frame_host": "127.0.0.1"}))
+      repository = XSOverlay::RoutingRepository.build(settings, -> { false })
+
+      repository.route.should eq XSOverlay::RoutingRepository::Route::FrameUdp
+    end
+
     it "Frame 宛ては frame_host と udp_port へ UDP で送る" do
       listener = UDPSocket.new
       listener.bind "127.0.0.1", 0

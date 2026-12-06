@@ -161,4 +161,15 @@ describe XSOverlay::Settings do
     copy.udp_port.should eq 5000
     settings.host.should eq "localhost"
   end
+  it "中継の共有トークンは空か、Frame 版が作る形式だけを受け付ける" do
+    XSOverlay::Settings.validate(JSON.parse(%({"frame_token": ""}))).should be_empty
+    XSOverlay::Settings.validate(JSON.parse(%({"frame_token": "0123456789abcdef0123456789abcdef"}))).should be_empty
+    XSOverlay::Settings.validate(JSON.parse(%({"frame_token": "short"}))).should_not be_empty
+    XSOverlay::Settings.validate(JSON.parse(%({"frame_token": "0123456789abcdef&client=x"}))).should_not be_empty
+  end
+
+  it "中継のポートが範囲外なら検証で弾く" do
+    XSOverlay::Settings.validate(JSON.parse(%({"frame_relay_port": 0}))).should_not be_empty
+    XSOverlay::Settings.validate(JSON.parse(%({"frame_relay_port": 42071}))).should be_empty
+  end
 end

@@ -1,0 +1,75 @@
+require "../spec_helper"
+require "../../src/frame_relay/models"
+
+describe FrameRelay::Token do
+  it "生成したトークンは形式を満たし、毎回違う" do
+    first = FrameRelay::Token.generate
+    second = FrameRelay::Token.generate
+
+    FrameRelay::Token.valid?(first).should be_true
+    first.should_not eq second
+  end
+
+  it "短いものと、URL の区切りを含むものは受け付けない" do
+    FrameRelay::Token.valid?("short").should be_false
+    FrameRelay::Token.valid?("0123456789abcdef&x=1").should be_false
+    FrameRelay::Token.valid?("0123456789abcdef 0").should be_false
+  end
+
+  it "一致するトークンだけを通す" do
+    FrameRelay::Token.match?("0123456789abcdef", "0123456789abcdef").should be_true
+    FrameRelay::Token.match?("0123456789abcdef", "0123456789abcdeX").should be_false
+    FrameRelay::Token.match?("0123456789abcdef", nil).should be_false
+  end
+
+  it "トークンが設定されていなければ、空のトークンも通さない" do
+    FrameRelay::Token.match?("", "").should be_false
+    FrameRelay::Token.match?("", nil).should be_false
+  end
+
+  it "PC 版の設定の検証と同じ形式を受け付ける" do
+    XSOverlay::Settings::TOKEN_PATTERN.source.should eq FrameRelay::Token::PATTERN.source
+  end
+end
+
+describe FrameRelay::Filter do
+  it "通知と、プラットフォームの問い合わせを通す" do
+    FrameRelay::Filter.allowed?(%({"command": "SendNotification", "jsonData": "{}"})).should be_true
+    FrameRelay::Filter.allowed?(%({"command": "RequestPlatformInformation"})).should be_true
+  end
+
+  it "それ以外のコマンドは通さない" do
+    FrameRelay::Filter.allowed?(%({"command": "SetOverlayOpacity", "jsonData": "{}"})).should be_false
+    FrameRelay::Filter.allowed?(%({"command": "sendnotification"})).should be_false
+  end
+
+  it "JSON でないものと、command を持たないものは通さない" do
+    FrameRelay::Filter.allowed?("not json").should be_false
+    FrameRelay::Filter.allowed?(%({"jsonData": "{}"})).should be_false
+    FrameRelay::Filter.allowed?(%(["SendNotification"])).should be_false
+  end
+
+  it "上限を超える大きさのものは通さない" do
+    padding = "a" * FrameRelay::MAX_MESSAGE_BYTES
+    FrameRelay::Filter.allowed?(%({"command": "SendNotification", "jsonData": "#{padding}"})).should be_false
+  end
+end
+
+describe FrameRelay::Hello do
+  it "エンベロープに包んだものを読み戻せる" do
+    hello = FrameRelay::Hello.parse?(FrameRelay::Hello.new("1.2.3").to_envelope)
+
+    hello.should_not be_nil
+    hello.try(&.version).should eq "1.2.3"
+    hello.try(&.protocol).should eq FrameRelay::PROTOCOL
+  end
+
+  it "挨拶でないメッセージは読まない" do
+    FrameRelay::Hello.parse?(%({"command": "SendNotification", "jsonData": "{}"})).should be_nil
+    FrameRelay::Hello.parse?("not json").should be_nil
+  end
+
+  it "XSOverlay へ渡すコマンドには含めない" do
+    FrameRelay::Filter.allowed?(FrameRelay::Hello.new("1.2.3").to_envelope).should be_false
+  end
+end

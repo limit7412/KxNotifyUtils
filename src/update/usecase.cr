@@ -46,7 +46,12 @@ module Update
     # 逆向きでは、プレリリースを一度も調べていないのに「最新である」と出る。
     getter checked_channel : String? = nil
 
-    def initialize(@repository : Repository)
+    # require_asset を真にすると、置き換えに使える添付を持つ版だけを候補にする。
+    #
+    # Frame 版が使う。Frame 版の添付は、リリースを公開した後に別のジョブが付ける。
+    # そのジョブが失敗した版を最新として選ぶと、添付のある 1 つ前の版へも更新できなくなる。
+    # Windows 版は添付の無い版も知らせる。リリースのページを開く案内として意味があるからである。
+    def initialize(@repository : Repository, @require_asset : Bool = false)
       @available = nil.as(Release?)
       # 知らせ済みの版。同じ版を確認のたびに知らせないための記録である。
       # 起動のたびに知らせ直さないよう、設定へ残して次の起動で復元する。
@@ -170,6 +175,7 @@ module Update
     # 絞りをどちらか一方に任せると、片方を直したときにもう片方が黙って通してしまう。
     private def newest_in(releases : Array(Release), channel : String) : Release?
       candidates = channel == "test" ? releases : releases.select(&.stable?)
+      candidates = candidates.select(&.asset) if @require_asset
       candidates.max_by?(&.version)
     end
   end

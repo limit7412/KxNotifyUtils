@@ -73,7 +73,9 @@ module Update
     BUFFER_SIZE = 64 * 1024
 
     # GitHub API は User-Agent の無い要求を拒む。
-    def initialize(@user_agent : String)
+    #
+    # asset_name は、置き換えに使う添付の名前である。Windows 版と Frame 版で違う。
+    def initialize(@user_agent : String, @asset_name : String = ASSET_NAME)
     end
 
     # 一覧と /releases/latest の両方を見て、重複を除いて返す。
@@ -133,7 +135,7 @@ module Update
         end
 
         payloads = Array(Payload).from_json(response.body)
-        releases.concat(payloads.compact_map { |payload| GitHubRepository.build(payload) })
+        releases.concat(payloads.compact_map { |payload| GitHubRepository.build(payload, @asset_name) })
 
         # 上限に満たない件数で返ってきたら最後のページである。
         return {releases, true} if payloads.size < PER_PAGE
@@ -155,7 +157,7 @@ module Update
         raise "GitHub API が #{response.status_code} を返した"
       end
 
-      GitHubRepository.parse_one(response.body)
+      GitHubRepository.parse_one(response.body, @asset_name)
     end
 
     # アセットを取り、digest と照合してから path へ残す。
@@ -279,28 +281,28 @@ module Update
     # 運用しているタグの綴りから外れたものを見つけられなくても実害が無い。
     #
     # 応答の読み取りだけを spec で確かめられるよう、通信から切り離してある。
-    def self.parse(body : String) : Array(Release)
-      Array(Payload).from_json(body).compact_map { |payload| build(payload) }
+    def self.parse(body : String, asset_name : String = ASSET_NAME) : Array(Release)
+      Array(Payload).from_json(body).compact_map { |payload| build(payload, asset_name) }
     end
 
     # /releases/latest は配列ではなく 1 件を返す。
-    def self.parse_one(body : String) : Array(Release)
-      release = build(Payload.from_json(body))
+    def self.parse_one(body : String, asset_name : String = ASSET_NAME) : Array(Release)
+      release = build(Payload.from_json(body), asset_name)
       release ? [release] : [] of Release
     end
 
     # ページごとの読み取りからも使うため、クラス内に公開しておく。
-    def self.build(payload : Payload) : Release?
+    def self.build(payload : Payload, asset_name : String = ASSET_NAME) : Release?
       return nil if payload.draft
       version = Version.parse?(payload.tag_name)
       return nil unless version
 
-      Release.new(version, payload.tag_name, payload.html_url, payload.prerelease, asset_of(payload))
+      Release.new(version, payload.tag_name, payload.html_url, payload.prerelease, asset_of(payload, asset_name))
     end
 
     # 置き換えに使えるアセットを 1 つ選ぶ。
     # 名前が合い、アップロードが済み、digest を持つものだけが対象になる。
-    private def self.asset_of(payload : Payload) : Asset?
+    private def self.asset_of(payload : Payload, asset_name : String) : Asset?
       payload.assets.each do |attached|
         next unless attached.state == "uploaded"
 
@@ -309,6 +311,7 @@ module Update
           attached.browser_download_url,
           attached.digest,
           attached.size,
+          asset_name,
         )
         return asset if asset
       end

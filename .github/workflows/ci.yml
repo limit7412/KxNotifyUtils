@@ -42,6 +42,17 @@ jobs:
       - name: Windows 向けの型検査を行う
         run: crystal build --cross-compile --target x86_64-pc-windows-msvc src/main.cr -o kx
 
+      # Frame 版は入口が別（src/frame_main.cr）であり、Windows 向けの型検査には含まれない。
+      # arm のランナーを待たずに壊れているとわかるよう、ここでも型検査だけを行う。
+      - name: Frame 版の型検査を行う
+        run: crystal build --no-codegen src/frame_main.cr
+
+      - name: 配布用のシェルスクリプトの構文を確かめる
+        run: |
+          for script in scripts/*.sh packaging/*.sh; do
+            bash -n "$script"
+          done
+
   build:
     name: ビルド (Windows)
     runs-on: windows-latest
@@ -76,4 +87,28 @@ jobs:
           name: KxNotifyUtils
           path: |
             KxNotifyUtils.exe
+            ${{ steps.package.outputs.path }}
+
+  build-frame:
+    name: ビルド (Frame 版, aarch64 Linux)
+    # Frame 版はヘッドセット（Steam Frame）の上で動く。arm のランナーでビルドし、起動まで確かめる。
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      # バージョンは渡さない。配布物ではないため、ソースの既定値のままでよい。
+      - uses: $/.github/actions/build-linux-aarch64
+
+      - name: 配布用の tar.gz を作る
+        # tar.gz を作るのはリリースとプレリリースだけなので、ここで動かさないと
+        # scripts/package-frame.sh の誤りにリリースの時点まで気付けない。
+        id: package
+        run: ./scripts/package-frame.sh
+
+      - name: 成果物を保存する
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: KxNotifyUtils-frame
+          path: |
+            kx-notify-utils-linux-aarch64
             ${{ steps.package.outputs.path }}

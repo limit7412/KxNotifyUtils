@@ -1,0 +1,14 @@
+# KxNotifyUtils（Frame 版）の自動更新を起こすタイマー。
+
+[Unit]
+Description=Check for KxNotifyUtils updates
+
+[Timer]
+# 起動直後は SteamVR の立ち上がりと重なるため、少し待つ。
+OnBootSec=5min
+# GitHub の未認証の API は 1 時間に 60 回までである。1 回の確認は数回の要求で済む。
+OnUnitActiveSec=6h
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

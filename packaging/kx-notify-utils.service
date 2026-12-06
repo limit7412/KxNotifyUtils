@@ -1,0 +1,18 @@
+# KxNotifyUtils（Frame 版）の systemd ユーザーユニット。
+# `kx-notify-utils install` が @EXECUTABLE@ を実行ファイルの絶対パスに置き換えて
+# ~/.config/systemd/user/ へ書き出す。
+
+[Unit]
+Description=KxNotifyUtils (relays notifications from the PC to XSOverlay on Steam Frame)
+# 異常終了が続いたときに負荷を掛け続けないよう、5 分に 5 回で止める。
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+ExecStart="@EXECUTABLE@" run
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

@@ -150,6 +150,15 @@ FFI の宣言、トレイ、設定ウィンドウなど、Linux では実行で�
 CI もこの 2 段構成を採っている。
 Linux のジョブで書式と単体テストとクロスコンパイルを回し、Windows のジョブでシムを含む実際のビルドと単体テストを行う。
 
+Frame 版は 3 つ目のジョブが arm のランナー（`ubuntu-24.04-arm`）でビルドする。
+`scripts/build-frame.sh` でビルドし、`scripts/verify-frame.sh` で、aarch64 向けであること、動的な依存が glibc だけであること、要求する glibc が 2.39 以下であること、起動して版を表示できることを確かめる。
+手元の x86_64 の Linux でも同じスクリプトでビルドでき、中継と `get.sh` の流れはそこで試せる。
+
+```
+scripts/build-frame.sh --output /tmp/kx-notify-utils
+scripts/verify-frame.sh /tmp/kx-notify-utils
+```
+
 `shards install` は CI で試し直すようにしてある。
 uing の postinstall が libui-ng の静的ライブラリを GitHub から取得しており、この取得は落ちることがあるためである。
 落ちたとき shards は `Failed postinstall of uing on crystal run download.cr:` とだけ出して理由を残さないので、失敗の見分けがつきにくい。
@@ -172,6 +181,11 @@ uing の postinstall が libui-ng の静的ライブラリを GitHub から取�
 - 送信経路を UDP にしたテスト通知が、PC の XSOverlay に出ること
 - 送り先を Steam Frame にしたテスト通知が、Frame の XSOverlay に出ること
 - Steam Frame をつないだとき、ログの `HMD:` の行が `Steam Frame: true` になること（HMD の名前のどの項目に `deckard` が入るかは確かめていない）
+- Frame 版を `get.sh` で入れられること、`systemctl --user` でユニットが登録されて常駐が起動すること（手元では systemctl を差し替えて流れだけを確かめた）
+- Frame 版が XSOverlay（127.0.0.1:42070）へ接続し、PC 版から中継した通知がアイコン付きで Frame の XSOverlay に出ること
+- Frame 版が mDNS で名乗れること（Frame では別のプログラムが既に mDNS の 5353 番を使っている。共有できなければ名乗らずに動き、PC 版は `frame.local` へ接続する）と、PC 版がそれを見つけること
+- Frame の XSOverlay を止めたとき、PC 版が中継から UDP へ切り替わること
+- Frame 版の自動更新で実行ファイルが置き換わり、常駐が新しい版で起動し直すこと
 - SteamVR の起動で自動起動し、終了で一緒に終了すること
 - **SteamVR を起動していない状態で手動起動したとき、SteamVR が起動しないこと**（issue #12）
 - SteamVR より先に手動起動した場合でも、60 秒の再試行で登録と終了の連動が働くこと

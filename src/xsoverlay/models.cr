@@ -78,6 +78,26 @@ module XSOverlay
         source_app: message.source_app,
       )
     end
+
+    # base64 のアイコンを既定のアイコンへ差し替えた写し。
+    # Frame の中継が受ける大きさを超える通知から、アイコンだけを落とすために使う。
+    def without_base64_icon : NotificationObject
+      return self unless @use_base64_icon
+
+      NotificationObject.new(
+        title: @title,
+        content: @content,
+        timeout: @timeout,
+        height: @height,
+        opacity: @opacity,
+        volume: @volume,
+        audio_path: @audio_path,
+        use_base64_icon: false,
+        icon: LegacyNotificationObject::FALLBACK_ICON,
+        source_app: @source_app,
+        type: @type,
+      )
+    end
   end
 
   # レガシーの UDP API へ送る通知オブジェクト。
@@ -228,7 +248,17 @@ module XSOverlay
     # Steam Frame のホスト。Frame のホスト名を変えたときや、名前を引けないときに書き換える。
     property frame_host : String = DEFAULT_FRAME_HOST
 
+    # Steam Frame の中継のポート。mDNS で見つからなかったときに使う。
+    property frame_relay_port : Int32 = 42071
+
+    # Steam Frame の中継の共有トークン。空なら中継を使わず、Frame へは UDP で送る。
+    property frame_token : String = ""
+
     PORT_RANGE = 1..65535
+
+    # 共有トークンとして受け付ける文字（FrameRelay::Token と同じ）。
+    # このファイルは中継を知らないため、同じ並びであることは spec で確かめる。
+    TOKEN_PATTERN = /\A[A-Za-z0-9_\-]{16,128}\z/
 
     DEFAULT_HOST = "localhost"
 
@@ -269,6 +299,12 @@ module XSOverlay
       end
       unless settings.frame_host.matches?(HOST_PATTERN)
         errors << "sinks.xsoverlay.frame_host はホスト名か IP アドレスで指定する"
+      end
+      unless PORT_RANGE.includes?(settings.frame_relay_port)
+        errors << "sinks.xsoverlay.frame_relay_port はポート番号の範囲で指定する"
+      end
+      unless settings.frame_token.empty? || settings.frame_token.matches?(TOKEN_PATTERN)
+        errors << "sinks.xsoverlay.frame_token は Frame 版が表示したトークンをそのまま指定する"
       end
       errors
     end

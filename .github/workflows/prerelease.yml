@@ -87,6 +87,11 @@ jobs:
           # ビルドの複合アクションはコンパイル引数を持つため、変えると同じソースでも中身が変わる。
           # .github/actions の下でも changed-paths は集約サーバーの検査が使うもので、exe に関わらない。
           #
+          # Frame 版（aarch64 の Linux 向け）も同じプレリリースへ添付するため、その中身に効くものも対象にする。
+          # packaging/ のユニットは実行ファイルへ埋め込み、install.sh は tar.gz へ入れる。
+          # scripts/build-frame.sh はリンクの引数を持つ。
+          # packaging/get.sh は master から直接取って使うもので、配布物には入らないため対象外。
+          #
           # spec とドキュメントとローカル用のビルドスクリプトは exe に入らないため対象外。
           # ワークフロー自身も対象外とする。手順を変えても exe の中身は変わらず、
           # 中身の同じプレリリースが増えるだけになる。
@@ -100,9 +105,9 @@ jobs:
               [ -n "$FILE" ] || continue
               # `case` は先に書いたパターンで止まるため、除外を対象より前に置く
               case "$FILE" in
-                spec/*)
+                spec/*|packaging/get.sh)
                   ;;
-                src/*|shim/*|res/*|locales/*|shard.yml|shard.lock|THIRD-PARTY-NOTICES.md|.github/actions/build-windows/*)
+                src/*|shim/*|res/*|locales/*|shard.yml|shard.lock|THIRD-PARTY-NOTICES.md|.github/actions/build-windows/*|packaging/*|scripts/build-frame.sh|.github/actions/build-linux-aarch64/*)
                   echo "exe の中身が変わる変更: $FILE"
                   RELEVANT=true
                   ;;
@@ -153,6 +158,9 @@ jobs:
     concurrency:
       group: prerelease
       cancel-in-progress: false
+    outputs:
+      # Frame 版のジョブが同じ版を埋め、同じタグのプレリリースへ添付するために渡す。
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -215,6 +223,48 @@ jobs:
           # exe 単体の添付は外さない。更新の確認と自動更新が名前で探している。
           files: |
             KxNotifyUtils.exe
+            ${{ steps.package.outputs.path }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Frame 版（aarch64 の Linux 向け）をビルドし、上で作ったプレリリースへ添付する。
+  #
+  # 版とタグは prerelease ジョブが決める。直列化を効かせるために計算とタグの作成を同じジョブへ
+  # 置いてあるので、Frame 版はその後でしかビルドできない。
+  # そのため、プレリリースが出来てから Frame 版が添付されるまでの数分間は、Frame 版のファイルが無い。
+  # その間に Frame 版の更新が走っても、添付の無い版は更新の候補にならない（src/update/models.cr の Asset.parse?）。
+  # このジョブが失敗した場合も同じで、Windows 版のプレリリースはそのまま使える。
+  frame:
+    name: Frame 版を添付する (aarch64 Linux)
+    needs: prerelease
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      # リリースへの添付に必要
+      contents: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: $/.github/actions/build-linux-aarch64
+        with:
+          version: ${{ needs.prerelease.outputs.version }}
+
+      - name: 配布用の tar.gz を作る
+        id: package
+        # packaging/get.sh が取ってくる。中身と名前は scripts/package-frame.sh が決める。
+        env:
+          INPUT_VERSION: ${{ needs.prerelease.outputs.version }}
+        run: ./scripts/package-frame.sh --version "$INPUT_VERSION"
+
+      - name: プレリリースへ添付する
+        uses: softprops/action-gh-release@v3.0.5
+        with:
+          # 既にあるプレリリースへ足す。タグを渡さないと、push のイベントではタグを決められずに落ちる。
+          tag_name: ${{ needs.prerelease.outputs.version }}
+          # 渡さないと正式リリースへ書き換わるおそれがあるため、作成のときと同じ値を渡す。
+          prerelease: true
+          # 実行ファイル単体の添付は外さない。Frame 版の更新が名前で探している。
+          files: |
+            kx-notify-utils-linux-aarch64
             ${{ steps.package.outputs.path }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
