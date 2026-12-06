@@ -22,9 +22,15 @@ module Frame
     # 残量のしきい値を 1 回押して動かす幅。
     PERCENT_STEP = 5
 
-    # 設定画面に並べる項目を、上から順に返す。
-    def self.list(config : Config, translate : Proc(String, Hash(String, String), String)) : Array(Dashboard::Setting)
-      t = ->(key : String) { translate.call("dashboard.settings.#{key}", {} of String => String) }
+    # 設定画面に並べるタブを返す。
+    #
+    # 構成は PC 版の設定ウィンドウに合わせてある。同じ種類の項目は同じ名前のタブへ置き、枠にあたる見出しでまとめる。
+    # 「全般」には更新、「監視対象」には Frame 版が自分で出す通知元を置く。
+    # 中継は PC 版に対応するタブが無いので、Frame 版だけのタブにする。
+    def self.tabs(config : Config, translate : Proc(String, Hash(String, String), String)) : Array(Dashboard::SettingsTab)
+      text = ->(key : String) { translate.call(key, {} of String => String) }
+      t = ->(key : String) { text.call("dashboard.settings.#{key}") }
+      heading = ->(label : String) { Dashboard::Setting.new("", label, Dashboard::SettingKind::Heading, "") }
       toggle = ->(key : String, label : String, on : Bool) do
         Dashboard::Setting.new(key, t.call(label), Dashboard::SettingKind::Toggle, t.call(on ? "on" : "off"), on)
       end
@@ -32,18 +38,30 @@ module Frame
         Dashboard::Setting.new(key, t.call(label), Dashboard::SettingKind::Stepper, "#{value}%")
       end
       [
-        toggle.call(RELAY_ENABLED, "frame.relay_enabled", config.relay.enabled),
-        toggle.call(RELAY_ADVERTISE, "frame.relay_advertise", config.relay.advertise),
-        toggle.call(BATTERY_ENABLED, "frame.battery_enabled", config.battery.enabled),
-        percent.call(BATTERY_LOW, "frame.battery_low", config.battery.low_percent),
-        percent.call(BATTERY_CRITICAL, "frame.battery_critical", config.battery.critical_percent),
-        toggle.call(SERVICE_STATUS, "frame.service_status", config.service_status.enabled),
-        toggle.call(AUTO_UPDATE, "frame.auto_update", config.update.auto_update),
-        Dashboard::Setting.new(
-          UPDATE_CHANNEL, t.call("frame.update_channel"), Dashboard::SettingKind::Choice,
-          t.call("channel.#{config.update.channel}")),
+        Dashboard::SettingsTab.new("general", text.call("settings.tab.general"), [
+          heading.call(text.call("settings.general.update_group")),
+          toggle.call(AUTO_UPDATE, "frame.auto_update", config.update.auto_update),
+          Dashboard::Setting.new(
+            UPDATE_CHANNEL, text.call("settings.general.update_channel"), Dashboard::SettingKind::Choice,
+            text.call("settings.choice.update_channel.#{config.update.channel}")),
+        ]),
+        Dashboard::SettingsTab.new("sources", text.call("settings.tab.sources"), [
+          heading.call(t.call("frame.battery_group")),
+          toggle.call(BATTERY_ENABLED, "frame.battery_enabled", config.battery.enabled),
+          percent.call(BATTERY_LOW, "frame.battery_low", config.battery.low_percent),
+          percent.call(BATTERY_CRITICAL, "frame.battery_critical", config.battery.critical_percent),
+          heading.call(text.call("settings.sources.service_status_group")),
+          toggle.call(SERVICE_STATUS, "frame.service_status", config.service_status.enabled),
+        ]),
+        Dashboard::SettingsTab.new("relay", t.call("frame.relay_tab"), [
+          toggle.call(RELAY_ENABLED, "frame.relay_enabled", config.relay.enabled),
+          toggle.call(RELAY_ADVERTISE, "frame.relay_advertise", config.relay.advertise),
+        ]),
       ]
     end
+
+    # 設定画面で変えられる項目の名前。
+    KEYS = [AUTO_UPDATE, UPDATE_CHANNEL, BATTERY_ENABLED, BATTERY_LOW, BATTERY_CRITICAL, SERVICE_STATUS, RELAY_ENABLED, RELAY_ADVERTISE]
 
     # 項目を 1 つ変えた新しい設定を返す。元の設定は書き換えない。
     #

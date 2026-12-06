@@ -54,12 +54,13 @@ module Dashboard
       @translate.call(key, vars)
     end
 
-    def render(canvas : Canvas, snapshot : Snapshot, page : Page = Page::Status) : Array(Hit)
+    # tab は設定のページで開くタブの名前である。無いか、その名前のタブが無ければ、先頭のタブを開く。
+    def render(canvas : Canvas, snapshot : Snapshot, page : Page = Page::Status, tab : String? = nil) : Array(Hit)
       canvas.clear(BACKGROUND)
       hits = [] of Hit
       # 設定の項目が無いのに設定のページを頼まれたら、状態のページを出す。戻るボタンしか無い画面になる。
       if page.settings? && !snapshot.settings.empty?
-        settings_page(canvas, snapshot, hits)
+        settings_page(canvas, snapshot, hits, tab)
       else
         header(canvas, snapshot, hits)
         cards(canvas, snapshot)

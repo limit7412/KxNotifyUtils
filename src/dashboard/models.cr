@@ -27,6 +27,8 @@ module Dashboard
     Stepper
     # いくつかの候補から 1 つ。左右のボタンで前後の候補へ移る。
     Choice
+    # 項目をまとめる見出し。PC 版の設定ウィンドウの枠にあたる。押せない。
+    Heading
   end
 
   # 設定画面の 1 行。
@@ -35,6 +37,9 @@ module Dashboard
   # value はいまの値を表す文字列で、言語を選んだあとのものである。
   # on は Toggle のときだけ意味を持ち、入なら真にする。
   record Setting, key : String, label : String, kind : SettingKind, value : String, on : Bool = false
+
+  # 設定画面のタブ 1 つ。PC 版の設定ウィンドウのタブにあたる。
+  record SettingsTab, key : String, label : String, settings : Array(Setting)
 
   # 押せる場所。action は押されたときに行うことの名前である。
   record Hit, x : Float64, y : Float64, w : Float64, h : Float64, action : String do
@@ -62,6 +67,6 @@ module Dashboard
     # 直近の通知の見出しの右に出す補足。無ければ空にする。
     note : String,
     rows : Array(Row),
-    # 設定画面に並べる項目。空なら設定のボタンを出さない。
-    settings : Array(Setting) = [] of Setting
+    # 設定画面に並べるタブ。空なら設定のボタンを出さない。
+    settings : Array(SettingsTab) = [] of SettingsTab
 end

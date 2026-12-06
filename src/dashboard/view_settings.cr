@@ -4,8 +4,9 @@ require "./models"
 module Dashboard
   # 設定のページと、ページを行き来するボタン。View の続きである。
   #
-  # 項目は Snapshot の settings にあるものを上から並べる。何を並べるかは版ごとに決める
-  # （frame_settings.cr、pc_settings.cr）。ここは並べ方と押せる場所だけを決める。
+  # 構成は PC 版の設定ウィンドウに合わせてある。上にタブが並び、タブの中は見出しで項目をまとめる。
+  # 何を並べるかは版ごとに決める（frame/dashboard_settings.cr、pc_settings.cr）。
+  # ここは並べ方と押せる場所だけを決める。
   class View
     # 押されたときに行うことの名前。usecase.cr がこの名前を見て処理する。
     ACTION_OPEN_SETTINGS  = "settings.open"
@@ -13,18 +14,28 @@ module Dashboard
     # 設定の変更は "set:<項目の名前>:<向き>" の形にする。向きは -1（前、減らす）、0（切り替え）、1（次、増やす）。
     ACTION_SET_PREFIX = "set:"
 
+    # タブを切り替える行動は "tab:<タブの名前>" の形にする。
+    ACTION_TAB_PREFIX = "tab:"
+
     HEADER_BUTTON_W = 132.0
     HEADER_BUTTON_H =  40.0
 
-    SETTING_TOP = 84.0
-    SETTING_H   = 52.0
-    SETTING_GAP =  6.0
+    TAB_TOP = 80.0
+    TAB_H   = 42.0
+    TAB_GAP =  6.0
+
+    SETTING_TOP = 134.0
+    SETTING_H   =  46.0
+    SETTING_GAP =   6.0
+    # 見出しの行の高さ。
+    HEADING_H = 34.0
     # 入と切の表示の幅。
     TOGGLE_W = 104.0
-    # 値を前後へ動かすボタンの幅と、その間に出す値の幅。
-    ARROW_W   =  56.0
-    VALUE_W   = 168.0
-    CONTROL_H =  40.0
+    # 値を前後へ動かすボタンの幅と、その間に出す値の幅。候補は文言が長いので広く取る。
+    ARROW_W        =  56.0
+    VALUE_W        = 132.0
+    CHOICE_VALUE_W = 300.0
+    CONTROL_H      =  38.0
 
     def self.set_action(key : String, direction : Int32) : String
       "#{ACTION_SET_PREFIX}#{key}:#{direction}"
@@ -41,19 +52,42 @@ module Dashboard
       hits << Hit.new(x, y, HEADER_BUTTON_W, HEADER_BUTTON_H, action)
     end
 
-    private def settings_page(canvas : Canvas, snapshot : Snapshot, hits : Array(Hit)) : Nil
+    private def settings_page(canvas : Canvas, snapshot : Snapshot, hits : Array(Hit), tab : String?) : Nil
       canvas.text(MARGIN, 44.0, t("dashboard.settings.title"), TITLE_SIZE, TEXT, bold: true)
       header_button(canvas, hits, t("dashboard.settings.close"), ACTION_CLOSE_SETTINGS)
       canvas.line(MARGIN, 68.0, WIDTH - MARGIN, 68.0, LINE)
 
-      snapshot.settings.first(visible_settings).each_with_index do |setting, index|
-        setting_row(canvas, hits, setting, SETTING_TOP + index * (SETTING_H + SETTING_GAP))
+      tabs = snapshot.settings
+      current = tabs.find { |candidate| candidate.key == tab } || tabs.first
+      tab_row(canvas, hits, tabs, current)
+
+      y = SETTING_TOP
+      current.settings.each do |setting|
+        height = setting.kind.heading? ? HEADING_H : SETTING_H
+        # 枠に入り切らない項目は出さない。項目の数は、版ごとの定義の側で 1 画面に収めてある。
+        break if y + height > HEIGHT - MARGIN
+
+        if setting.kind.heading?
+          canvas.text(MARGIN + 4.0, y + HEADING_H / 2 + 4.0, setting.label, SMALL_SIZE, MUTED, bold: true)
+        else
+          setting_row(canvas, hits, setting, y)
+        end
+        y += height + SETTING_GAP
       end
     end
 
-    # 枠に入り切る項目の数。
-    private def visible_settings : Int32
-      ((HEIGHT - MARGIN - SETTING_TOP + SETTING_GAP) / (SETTING_H + SETTING_GAP)).floor.to_i
+    # タブを横に並べ、幅を等分する。PC 版の設定ウィンドウのタブと同じ順に並ぶ。
+    private def tab_row(canvas : Canvas, hits : Array(Hit), tabs : Array(SettingsTab), current : SettingsTab) : Nil
+      width = (WIDTH - MARGIN * 2 - TAB_GAP * (tabs.size - 1)) / tabs.size
+      tabs.each_with_index do |tab, index|
+        x = MARGIN + (width + TAB_GAP) * index
+        selected = tab.key == current.key
+        canvas.fill_rect(x, TAB_TOP, width, TAB_H, selected ? PANEL : BACKGROUND, radius: 8.0)
+        canvas.stroke_rect(x, TAB_TOP, width, TAB_H, selected ? ACCENT : LINE, radius: 8.0)
+        text, size = fit(canvas, tab.label, SMALL_SIZE, width - 12.0)
+        canvas.text(x + width / 2, TAB_TOP + TAB_H / 2, text, size, selected ? TEXT : MUTED, bold: selected, align: Align::Center)
+        hits << Hit.new(x, TAB_TOP, width, TAB_H, "#{ACTION_TAB_PREFIX}#{tab.key}")
+      end
     end
 
     private def setting_row(canvas : Canvas, hits : Array(Hit), setting : Setting, y : Float64) : Nil
@@ -63,7 +97,8 @@ module Dashboard
       right = WIDTH - MARGIN - 12.0
       control_top = y + (SETTING_H - CONTROL_H) / 2
 
-      control_w = setting.kind.toggle? ? TOGGLE_W : ARROW_W * 2 + VALUE_W
+      value_w = setting.kind.choice? ? CHOICE_VALUE_W : VALUE_W
+      control_w = setting.kind.toggle? ? TOGGLE_W : ARROW_W * 2 + value_w
       text, size = fit(canvas, setting.label, BODY_SIZE, width - 18.0 - control_w - 12.0 - 24.0)
       canvas.text(MARGIN + 18.0, middle, text, size, TEXT)
 
@@ -80,11 +115,11 @@ module Dashboard
       # 数値は記号で増減を表す。候補は並びを前後へ移るので、向きを表す記号にする。
       previous, following = setting.kind.stepper? ? {"−", "+"} : {"<", ">"}
       next_x = right - ARROW_W
-      value_x = next_x - VALUE_W
+      value_x = next_x - value_w
       previous_x = value_x - ARROW_W
       arrow(canvas, hits, previous_x, control_top, previous, View.set_action(setting.key, -1))
-      value, value_size = fit(canvas, setting.value, BODY_SIZE, VALUE_W - 12.0)
-      canvas.text(value_x + VALUE_W / 2, middle, value, value_size, TEXT, align: Align::Center)
+      value, value_size = fit(canvas, setting.value, BODY_SIZE, value_w - 12.0)
+      canvas.text(value_x + value_w / 2, middle, value, value_size, TEXT, align: Align::Center)
       arrow(canvas, hits, next_x, control_top, following, View.set_action(setting.key, 1))
     end
 
