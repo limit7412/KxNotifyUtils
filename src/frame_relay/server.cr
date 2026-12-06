@@ -17,6 +17,9 @@ module FrameRelay
 
     getter port : Int32
 
+    # XSOverlay へ渡せたメッセージを受け取る。Frame 版のダッシュボードが直近の通知を出すために使う。
+    property on_forwarded : String -> Nil = ->(_text : String) { }
+
     def initialize(
       @upstream : XSOverlay::WebsocketRepository,
       @token : String,
@@ -85,7 +88,9 @@ module FrameRelay
       end
 
       # 渡せなかったら接続を切る。PC 版が切断を見て、別の経路へ切り替えられるようにする。
-      unless @upstream.send_raw(text)
+      if @upstream.send_raw(text)
+        @on_forwarded.call(text)
+      else
         close(socket)
       end
     end

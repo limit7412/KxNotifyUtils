@@ -73,3 +73,21 @@ describe FrameRelay::Hello do
     FrameRelay::Filter.allowed?(FrameRelay::Hello.new("1.2.3").to_envelope).should be_false
   end
 end
+
+describe "FrameRelay::Filter.notification_title" do
+  it "通知のメッセージから件名を読む" do
+    data = {"title" => "Discord: 新着", "content" => "本文"}.to_json
+    text = {"sender" => "KxNotifyUtils", "target" => "xsoverlay", "command" => "SendNotification", "jsonData" => data}.to_json
+    FrameRelay::Filter.notification_title(text).should eq "Discord: 新着"
+  end
+
+  it "通知でないものと、読めないものは nil を返す" do
+    other = {"command" => "RequestPlatformInformation", "jsonData" => ""}.to_json
+    FrameRelay::Filter.notification_title(other).should be_nil
+    FrameRelay::Filter.notification_title("not json").should be_nil
+    broken = {"command" => "SendNotification", "jsonData" => "{"}.to_json
+    FrameRelay::Filter.notification_title(broken).should be_nil
+    missing = {"command" => "SendNotification"}.to_json
+    FrameRelay::Filter.notification_title(missing).should be_nil
+  end
+end

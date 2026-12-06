@@ -52,6 +52,17 @@ describe Frame::Config do
     end
   {% end %}
 
+  it "バッテリーのしきい値は、範囲と大小を確かめる" do
+    config = Frame::Config.new
+    config.validate.should be_empty
+
+    config.battery.critical_percent = 30
+    config.validate.should contain("battery.critical_percent は battery.low_percent より小さくする")
+
+    config.battery.low_percent = 100
+    config.validate.should contain("battery.low_percent と battery.critical_percent は 1 から 99 で指定する")
+  end
+
   it "書かれていない項目は既定値になる" do
     with_directory do |directory|
       path = File.join(directory, "frame.json")

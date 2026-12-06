@@ -23,7 +23,8 @@ module FrameRelay
   #
   # XSOverlay の API はオーバーレイや設定の操作も受け付ける。
   # 中継が全部を通すと、XSOverlay が 127.0.0.1 に閉じている API を LAN へ開け直すことになる。
-  ALLOWED_COMMANDS = %w[SendNotification RequestPlatformInformation]
+  NOTIFICATION_COMMAND = "SendNotification"
+  ALLOWED_COMMANDS     = [NOTIFICATION_COMMAND, "RequestPlatformInformation"]
 
   # 受け付けるメッセージ 1 つの上限。base64 のアイコンを載せた通知が収まる大きさにしてある。
   MAX_MESSAGE_BYTES = 1024 * 1024
@@ -68,6 +69,20 @@ module FrameRelay
       ALLOWED_COMMANDS.includes?(head.command)
     rescue JSON::Error
       false
+    end
+
+    # 通知のメッセージなら、その件名を返す。Frame 版のダッシュボードが直近の通知として出す。
+    # 件名は jsonData（JSON を文字列にしたもの）の中にある。
+    def self.notification_title(text : String) : String?
+      envelope = JSON.parse(text)
+      return nil unless envelope["command"]?.try(&.as_s?) == NOTIFICATION_COMMAND
+
+      data = envelope["jsonData"]?.try(&.as_s?)
+      return nil unless data
+
+      JSON.parse(data)["title"]?.try(&.as_s?)
+    rescue JSON::Error | TypeCastError
+      nil
     end
   end
 

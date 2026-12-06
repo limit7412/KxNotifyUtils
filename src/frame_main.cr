@@ -6,11 +6,16 @@ require "./frame/config"
 require "./frame/paths"
 require "./frame/systemd"
 require "./frame/updater"
+require "./dashboard/cairo"
+require "./dashboard/openvr_overlay"
+require "./dashboard/usecase"
 require "./frame_relay/discovery"
 require "./frame_relay/models"
 require "./frame_relay/server"
+require "./frame_sources/runner"
 require "./runtime/i18n"
 require "./runtime/logging"
+require "./service_status/repository"
 require "./update/repository"
 require "./xsoverlay/models"
 require "./xsoverlay/websocket_repository"
@@ -51,16 +56,15 @@ module KxNotifyUtilsFrame
       @stop = Channel(Nil).new(1)
     end
 
+    # 主ループの 1 拍の長さ。通知元とダッシュボードを見に行く間隔の下限になる。
+    TICK = 250.milliseconds
+
     def run : Int32
       config = Frame::Config.load(Frame::Paths.config_path)
       setup_logging(config.log_level)
       Log.info { "KxNotifyUtils（Frame 版）#{VERSION} を起動した" }
 
-      unless config.relay.enabled
-        Log.warn { "中継が無効になっている（relay.enabled）。何も受け付けずに待つ" }
-        return wait
-      end
-      if config.relay.token.empty?
+      if config.relay.enabled && config.relay.token.empty?
         # トークンが無いまま受け付けると、同じ LAN のどの機器からでも通知を出せてしまう。
         Log.error { "共有トークンが設定されていない。`#{Frame::Paths::EXECUTABLE_NAME} install` を実行する必要がある" }
         STDERR.puts KxNotifyUtilsFrame.t("frame.run.no_token")
@@ -68,32 +72,126 @@ module KxNotifyUtilsFrame
       end
 
       upstream = KxNotifyUtilsFrame.upstream(config)
-      server = FrameRelay::Server.new(upstream, config.relay.token, config.relay.port, VERSION)
-      advertiser = config.relay.advertise ? FrameRelay::Advertiser.new(config.relay.port, VERSION) : nil
+      recent = Dashboard::Recent.new
+      server = nil.as(FrameRelay::Server?)
+      advertiser = nil.as(FrameRelay::Advertiser?)
 
-      begin
-        server.start
-      rescue exception : Socket::Error
-        Log.error(exception: exception) { "中継のポート #{config.relay.port} で待ち受けられなかった" }
-        return 1
+      if config.relay.enabled
+        server = relay = FrameRelay::Server.new(upstream, config.relay.token, config.relay.port, VERSION)
+        relay.on_forwarded = ->(text : String) do
+          FrameRelay::Filter.notification_title(text).try { |title| recent.add(title, Dashboard::RecentEntry::Origin::Pc) }
+          nil
+        end
+        advertiser = FrameRelay::Advertiser.new(config.relay.port, VERSION) if config.relay.advertise
+        begin
+          relay.start
+        rescue exception : Socket::Error
+          Log.error(exception: exception) { "中継のポート #{config.relay.port} で待ち受けられなかった" }
+          return 1
+        end
+      else
+        Log.warn { "中継が無効になっている（relay.enabled）。PC 版からの通知は受け付けない" }
       end
+
+      sources = build_sources(config, upstream, server, recent)
+      dashboard = build_dashboard(config, upstream, server, sources, recent)
+
       upstream.start
       advertiser.try(&.start)
+      sources.start
 
-      wait
+      trap_signals
+      until stop_requested?
+        guard("通知元") { sources.tick }
+        guard("ダッシュボード") { dashboard.try(&.tick) }
+      end
+      0
     ensure
+      dashboard.try(&.stop) rescue nil
+      sources.try(&.stop) rescue nil
       advertiser.try(&.stop)
       server.try(&.stop)
       upstream.try(&.stop)
       Log.info { "KxNotifyUtils（Frame 版）を終了する" }
     end
 
-    # 終了のシグナルを待つ。systemd は止めるときに SIGTERM を送る。
-    private def wait : Int32
+    # Frame 版が自分で出す通知元を組み立てる。
+    private def build_sources(config, upstream, server, recent) : FrameSources::Runner
+      battery = if config.battery.enabled
+                  FrameSources::BatteryMonitor.new(
+                    FrameSources::SysfsBatteryReader.new, config.battery.low_percent, config.battery.critical_percent)
+                end
+      status = if config.service_status.enabled
+                 ServiceStatus::Repository.new(
+                   ServiceStatus::HttpFeedClient.new("KxNotifyUtils/#{VERSION}"),
+                   ServiceStatus::Settings.new,
+                   ServiceStatus::Texts.new(
+                     degraded: KxNotifyUtilsFrame.t("notify.service_status.degraded"),
+                     major_outage: KxNotifyUtilsFrame.t("notify.service_status.major_outage"),
+                     recovered: KxNotifyUtilsFrame.t("notify.service_status.recovered"),
+                   ),
+                 )
+               end
+      FrameSources::Runner.new(
+        upstream, battery, status,
+        ->(key : String, vars : Hash(String, String)) { KxNotifyUtilsFrame.t(key, vars) },
+        -> { server.try(&.client_count.>(0)) || false },
+        ->(message : Notify::Message) { recent.add(message.title, Dashboard::RecentEntry::Origin::Frame) },
+      )
+    end
+
+    # SteamVR のダッシュボードのタブを組み立てる。
+    private def build_dashboard(config, upstream, server, sources, recent) : Dashboard::Usecase?
+      return nil unless config.dashboard.enabled
+
+      view = Dashboard::View.new(->(key : String, vars : Hash(String, String)) { KxNotifyUtilsFrame.t(key, vars) })
+      font = KxNotifyUtilsFrame.t("dashboard.font_family")
+      Dashboard::Usecase.new(
+        Dashboard::OpenVROverlay.new(config.dashboard.openvr_library_path),
+        view,
+        KxNotifyUtilsFrame.t("dashboard.tab_name"),
+        -> do
+          canvas = Dashboard::CairoCanvas.create(Dashboard::View::WIDTH, Dashboard::View::HEIGHT)
+          canvas.try(&.font_family=(font))
+          canvas.as(Dashboard::Canvas?)
+        end,
+        -> do
+          reading = sources.battery_reading
+          Dashboard::Snapshot.new(
+            version: VERSION,
+            xsoverlay_connected: upstream.connected?,
+            relay_enabled: !server.nil?,
+            relay_port: config.relay.port,
+            pc_clients: server.try(&.client_count) || 0,
+            battery: reading.try { |value| Dashboard::BatteryStatus.new(value.percent, value.charging) },
+            suppressing: sources.suppressing?,
+            recent: recent.entries.dup,
+          )
+        end,
+      )
+    end
+
+    # 1 つの失敗で常駐を落とさない。通知元とダッシュボードは、無くても中継は続けられる。
+    private def guard(name : String, &) : Nil
+      yield
+    rescue exception
+      Log.error(exception: exception) { "#{name}の処理で例外が出た" }
+    end
+
+    # 終了のシグナルを受ける。systemd は止めるときに SIGTERM を送る。
+    private def trap_signals : Nil
       Signal::INT.trap { @stop.send(nil) rescue nil }
       Signal::TERM.trap { @stop.send(nil) rescue nil }
-      @stop.receive
-      0
+    end
+
+    # 1 拍ぶん待ち、その間に終了を頼まれたかを返す。
+    private def stop_requested? : Bool
+      select
+      when @stop.receive
+        true
+      when timeout(TICK)
+        false
+      end
     end
 
     # ファイルと標準エラーの両方へ書く。

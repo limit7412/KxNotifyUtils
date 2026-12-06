@@ -45,6 +45,44 @@ module Frame
   #
   # Windows 版の設定とは別の形にしてある。
   # Frame 版が持つのは中継に要る項目だけで、Windows 版の通知元やトレイの項目は意味を持たない。
+  # Frame 本体のバッテリーの残量の通知。
+  class BatterySection
+    include JSON::Serializable
+
+    PERCENT_RANGE = 1..99
+
+    property enabled : Bool = true
+    # この残量以下になったら知らせる。
+    property low_percent : Int32 = 20
+    # この残量以下になったら、もう一度強く知らせる。
+    property critical_percent : Int32 = 10
+
+    def initialize
+    end
+  end
+
+  # 外部サービスの障害検知。PC 版が中継につないでいる間は PC 版に任せる。
+  class ServiceStatusSection
+    include JSON::Serializable
+
+    property enabled : Bool = true
+
+    def initialize
+    end
+  end
+
+  # SteamVR のダッシュボードに出すタブ。
+  class DashboardSection
+    include JSON::Serializable
+
+    property enabled : Bool = true
+    # libopenvr_api.so の場所。空なら既定の場所を探す。
+    property openvr_library_path : String = ""
+
+    def initialize
+    end
+  end
+
   class Config
     include JSON::Serializable
 
@@ -53,6 +91,9 @@ module Frame
     property relay : RelaySection = RelaySection.new
     property xsoverlay : XSOverlaySection = XSOverlaySection.new
     property update : UpdateSection = UpdateSection.new
+    property battery : BatterySection = BatterySection.new
+    property service_status : ServiceStatusSection = ServiceStatusSection.new
+    property dashboard : DashboardSection = DashboardSection.new
     property log_level : String = "info"
 
     def initialize
@@ -67,6 +108,13 @@ module Frame
       end
       unless PORT_RANGE.includes?(@xsoverlay.websocket_port)
         errors << "xsoverlay.websocket_port はポート番号の範囲で指定する"
+      end
+      unless BatterySection::PERCENT_RANGE.includes?(@battery.low_percent) &&
+             BatterySection::PERCENT_RANGE.includes?(@battery.critical_percent)
+        errors << "battery.low_percent と battery.critical_percent は 1 から 99 で指定する"
+      end
+      unless @battery.critical_percent < @battery.low_percent
+        errors << "battery.critical_percent は battery.low_percent より小さくする"
       end
       unless ::Update::CHANNELS.includes?(@update.channel)
         errors << "update.channel は #{::Update::CHANNELS.join(" / ")} のいずれかで指定する"
