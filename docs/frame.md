@@ -3,9 +3,11 @@
 Frame 版は、Steam Frame（aarch64 の SteamOS）の中で常駐する KxNotifyUtils である。
 Windows 版とは別の実行ファイルで、名前は `kx-notify-utils` である。
 
-今の Frame 版が持つ機能は中継だけである。
-PC の Windows 版から届いた通知を、Frame の中で動く XSOverlay へ WebSocket で渡す。
-Frame 自身の通知元（バッテリーなど）と SteamVR のダッシュボードはまだ無い。
+Frame 版が持つ機能は 3 つある。
+
+- **中継**：PC の Windows 版から届いた通知を、Frame の中で動く XSOverlay へ WebSocket で渡す。
+- **Frame 自身の通知**：Frame 本体のバッテリーの残量と、外部サービスの障害検知を、Frame の XSOverlay へ出す。PC をつながずに Frame だけで使うときにも働く。
+- **ダッシュボード**：SteamVR のダッシュボードにタブを出し、接続の状態と直近の通知を見せる。
 
 Frame の XSOverlay へは、Frame 版を入れなくても UDP で通知を送れる（[セットアップ手順](setup.md#steam-frame-の中の-xsoverlay-へ送る)）。
 Frame 版を入れると、次の点が変わる。
@@ -111,6 +113,37 @@ XSOverlay へ接続できていない間は、PC 版からの接続を 503 で�
 同じ LAN にいて通信を読める相手にはトークンが見える。
 防げるのは、LAN の他の機器がトークンを知らずに通知を出すことまでである。
 
+## Frame 自身の通知
+
+Frame 版は、PC 版を経由しない通知を 2 種類出す。
+
+**バッテリー**は、Frame 本体の残量を 60 秒ごとに読み、放電中に 20% 以下になったときと 10% 以下になったときに 1 回ずつ知らせる。
+同じ段階にいる間は繰り返さない。充電を始めるか、しきい値より 5 ポイント上まで戻ると、次に下がったときにまた知らせる。
+残量は `/sys/class/power_supply` から読む。PC からは分からない値なので、PC 版がつないでいる間も Frame 版が出す。
+
+**外部サービスの障害検知**は、Windows 版の `sources.service_status` と同じ配信を読み、同じ条件で知らせる（[設定リファレンス](configuration.md)）。
+PC 版も同じ通知を出すので、PC 版が中継につないでいる間は PC 版に任せ、Frame 版は出さない。両方が出すと同じ知らせが二重に見えるためである。
+任せている間も配信は読み続ける。PC 版が切れた直後に、それまでの変化をまとめて知らせないようにするためである。
+監視するサービスと待ち時間は Windows 版の既定値で、Frame 版では変えられない。
+
+どちらも、Frame の XSOverlay へ接続できていない間の通知は捨てる。
+
+## ダッシュボード
+
+SteamVR が動いている間、ダッシュボードに「KxNotifyUtils」のタブを出す。
+出すのは次の内容で、押せる場所は無い。
+
+- Frame の XSOverlay へ接続できているか
+- 中継につないでいる PC 版の数
+- Frame 本体のバッテリーの残量
+- 直近の通知 6 件（PC 版から中継したものと、Frame 版が出したもの）
+
+直近の通知はメモリにだけ持ち、常駐を起動し直すと消える。
+
+画面は libcairo で描いた画素を SteamVR へ渡す。libcairo と `libopenvr_api.so` は Frame に入っているものを実行時に読み込む。
+どちらかが見つからないときはタブを出さないだけで、中継と通知は続ける。
+SteamVR が動いていない間は 30 秒ごとにつなぎ直す。SteamVR を起こすことはしない。
+
 ## PC 版からの探し方
 
 Frame 版は mDNS で `_kxnotifyutils._tcp.local` のサービスを名乗り、PC 版はこれを問い合わせて Frame の IP アドレスとポートを得る。
@@ -154,6 +187,18 @@ Windows 版の更新と違い、起動に失敗したときに前の版へ戻す
     "auto_update": true,
     "channel": "stable"
   },
+  "battery": {
+    "enabled": true,
+    "low_percent": 20,
+    "critical_percent": 10
+  },
+  "service_status": {
+    "enabled": true
+  },
+  "dashboard": {
+    "enabled": true,
+    "openvr_library_path": ""
+  },
   "log_level": "info"
 }
 ```
@@ -165,6 +210,11 @@ Windows 版の更新と違い、起動に失敗したときに前の版へ戻す
 - **xsoverlay.websocket_port**：Frame の XSOverlay の WebSocket API のポート。
 - **update.auto_update**：タイマーからの更新を行うかどうか。
 - **update.channel**：`stable` は正式リリースだけを、`test` はプレリリースも取る。
+- **battery.enabled**：バッテリーの残量を知らせるかどうか。
+- **battery.low_percent**、**battery.critical_percent**：知らせる残量（%）。1 から 99 で、`critical_percent` を `low_percent` より小さくする。
+- **service_status.enabled**：外部サービスの障害検知を使うかどうか。
+- **dashboard.enabled**：ダッシュボードのタブを出すかどうか。
+- **dashboard.openvr_library_path**：`libopenvr_api.so` の場所。空なら `/opt/steamvr` と OpenVR のパス設定ファイルから探す。
 - **log_level**：`debug`、`info`、`warn`、`error` のいずれか。
 
 設定ファイルを書き換えたら `systemctl --user restart kx-notify-utils.service` で反映する。

@@ -159,6 +159,12 @@ scripts/build-frame.sh --output /tmp/kx-notify-utils
 scripts/verify-frame.sh /tmp/kx-notify-utils
 ```
 
+ダッシュボードの画面は、実機なしで PNG へ描き出して確かめられる。libcairo2 と fonts-noto-cjk が要る。
+
+```
+crystal run scripts/preview_dashboard.cr -- /tmp/dashboard
+```
+
 `shards install` は CI で試し直すようにしてある。
 uing の postinstall が libui-ng の静的ライブラリを GitHub から取得しており、この取得は落ちることがあるためである。
 落ちたとき shards は `Failed postinstall of uing on crystal run download.cr:` とだけ出して理由を残さないので、失敗の見分けがつきにくい。
@@ -190,6 +196,9 @@ uing の postinstall が libui-ng の静的ライブラリを GitHub から取�
   - Frame の Devkit のサービスが `/login-name` と `/register` に sdev の実装どおり応えること
   - `ssh-keygen.exe` と `ssh.exe` を起動したときに、コンソールのウィンドウが出ないこと（起動と出力の読み取りは Windows の CI の spec で確かめている）
   - ssh から入ったセッションで `systemctl --user` が通ること
+- Frame 版のバッテリーの通知が出ること。Frame の `/sys/class/power_supply` に、type が Battery で scope が Device でない項目があることを確かめていない
+- Frame 版のダッシュボードのタブが SteamVR に出て、状態が変わると描き直されること。`/opt/steamvr/bin/linuxarm64/libopenvr_api.so` の場所と IVROverlay_028 は KxFrameControllerManager が実機で使っている値である
+- PC 版を中継につないでいる間、Frame 版が障害検知の通知を出さず、切ると出すこと
 - SteamVR の起動で自動起動し、終了で一緒に終了すること
 - **SteamVR を起動していない状態で手動起動したとき、SteamVR が起動しないこと**（issue #12）
 - SteamVR より先に手動起動した場合でも、60 秒の再試行で登録と終了の連動が働くこと

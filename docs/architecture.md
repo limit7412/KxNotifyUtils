@@ -72,6 +72,17 @@ src/
     command_runner.cr                外部コマンドの実行（Windows ではコンソールを出さない）
     usecase.cr                       探す、ペアリングする、入れる、の手順
     progress.cr                      画面へ出す進み具合（手順のファイバーが書き、主ループが読む）
+  frame_sources/                   Frame 版が自分で出す通知
+    battery.cr                       本体のバッテリーの読み取りと、知らせるときの判断
+    runner.cr                        通知元を間隔ごとに確かめて送る。PC 版がつないでいる間の抑止
+  dashboard/                       Frame 版のダッシュボード（SteamVR のタブ）
+    models.cr                        画面へ出す状態と、直近の通知
+    canvas.cr                        描画先の抽象
+    cairo.cr                         libcairo を dlopen して描く Canvas 実装
+    view.cr                          状態から画面を描く
+    openvr_ffi.cr                    libopenvr_api.so の FnTable の宣言（IVRSystem、IVROverlay）
+    overlay_repository.cr            タブを SteamVR へ出す手段の抽象と、dlopen による実装
+    usecase.cr                       つなぎ直し、タブの作成、状態が変わったときの描き直し
   frame/                           Frame 版の実行環境
     paths.cr                         設定、ログ、ユニットの置き場所（XDG）
     config.cr                        frame.json の型と読み書き
@@ -115,7 +126,10 @@ src/
 
 Frame 版は入口が別（`src/frame_main.cr`）で、Windows 版と同じソースツリーから必要なファイルだけを require する。
 `flag?(:windows)` で 1 つの入口を分岐させていないのは、Windows 版の composition root がトレイ、設定ウィンドウ、WinRT のシムに依存しており、それらを 1 つずつ条件で外すより、Frame 版に要るものだけを並べるほうが依存を追いやすいためである。
-共有しているのは、XSOverlay への WebSocket 送信、更新の確認、ログ、文言の仕組みである。
+共有しているのは、XSOverlay への WebSocket 送信、外部サービスの障害検知の取得と比較、更新の確認、ログ、文言の仕組みである。
+Windows 版の中継（`notify/usecase`）は Frame 版では使わない。アプリごとのルールと睡眠時の停止を持ち、設定の型ごと持ち込むことになるためで、Frame 版の通知元は `frame_sources/runner.cr` が決まった形で送る。
+
+ダッシュボードの描画は `Canvas` の抽象を通す。画面の組み立て（`view.cr`）は OS に依存せず、依存するのは `Canvas` の実装と、SteamVR へ出す手段だけである。
 ビルドと配布は `scripts/build-frame.sh`、`scripts/verify-frame.sh`、`scripts/package-frame.sh`、`packaging/` が受け持つ。
 
 `src/` の外に、集約サーバー（`status-server/`）がある。
