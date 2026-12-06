@@ -32,6 +32,15 @@ module Dashboard
     EVENT_QUIT = 700
     # EVREventType_VREvent_MouseButtonUp。レーザーで押して離したときに、オーバーレイごとのイベントとして届く。
     EVENT_MOUSE_BUTTON_UP = 302
+    # EVREventType_VREvent_KeyboardClosed。キーボードが閉じた。完了を押さずに閉じたときもこれが届く。
+    EVENT_KEYBOARD_CLOSED = 1200
+    # EVREventType_VREvent_KeyboardDone。キーボードの完了が押された。打った文字は GetKeyboardText で読む。
+    EVENT_KEYBOARD_DONE = 1202
+    # EGamepadTextInputMode_k_EGamepadTextInputModeNormal
+    TEXT_INPUT_MODE_NORMAL = 0
+    # EGamepadTextInputLineMode。1 行と複数行。
+    TEXT_INPUT_SINGLE_LINE    = 0
+    TEXT_INPUT_MULTIPLE_LINES = 1
     # VROverlayInputMethod_Mouse。レーザーの当たった位置をマウスのイベントとして受け取る。
     OVERLAY_INPUT_METHOD_MOUSE = 1
     # EVROverlayError_VROverlayError_KeyInUse。前の接続のオーバーレイが残っているときに返る。

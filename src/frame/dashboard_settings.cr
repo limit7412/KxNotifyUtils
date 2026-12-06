@@ -6,6 +6,7 @@ module Frame
   # ダッシュボードの設定画面に並べる項目と、その変え方。Frame 版が使う。
   #
   # Frame には設定ウィンドウが無く、これまでは設定ファイルを書き換えるしかなかった。
+  # 押した値は下書き（DashboardDraft）へ入り、保存のボタンを押したときに書き出して反映する。PC 版と同じ流れである。
   # ここに並べるのは、ヘッドセットをかぶったまま変えたくなる項目だけである。
   # ポート、共有トークン、ログの細かさは置かない。押し間違えると PC 版からつながらなくなり、
   # 画面からは元へ戻す手がかりも得にくい。ダッシュボードそのものを切る項目も置かない。切ると画面から戻せない。
@@ -35,7 +36,7 @@ module Frame
         Dashboard::Setting.new(key, t.call(label), Dashboard::SettingKind::Toggle, t.call(on ? "on" : "off"), on)
       end
       percent = ->(key : String, label : String, value : Int32) do
-        Dashboard::Setting.new(key, t.call(label), Dashboard::SettingKind::Stepper, "#{value}%")
+        Dashboard::Setting.new(key, t.call(label), Dashboard::SettingKind::Stepper, "#{value}%", edit: value.to_s)
       end
       [
         Dashboard::SettingsTab.new("general", text.call("settings.tab.general"), [
@@ -90,6 +91,25 @@ module Frame
       copy.validate.empty? ? copy : config
     end
 
+    # 残量のしきい値を、キーボードで打った値にした新しい設定を返す。元の設定は書き換えない。
+    #
+    # 範囲の外の値は端へ寄せる。数として読めない入力と、残量の項目でないものは nil を返す。
+    def self.type(config : Config, key : String, text : String) : Config?
+      value = text.strip.rchop('%').strip.to_i?
+      return nil unless value
+
+      copy = Config.from_json(config.to_json)
+      case key
+      when BATTERY_LOW
+        copy.battery.low_percent = value.clamp(copy.battery.critical_percent + 1, BatterySection::PERCENT_RANGE.end)
+      when BATTERY_CRITICAL
+        copy.battery.critical_percent = value.clamp(BatterySection::PERCENT_RANGE.begin, copy.battery.low_percent - 1)
+      else
+        return nil
+      end
+      copy.validate.empty? ? copy : nil
+    end
+
     # from の項目 1 つの値を to へ写した新しい設定を返す。知らない項目では to をそのまま返す。
     #
     # 設定ファイルへ書くときに使う。ファイルの内容へ、画面で変えた項目だけを載せる。
@@ -119,6 +139,93 @@ module Frame
                 ((value - 1) // PERCENT_STEP) * PERCENT_STEP
               end
       moved.clamp(low, high)
+    end
+  end
+
+  # ダッシュボードの設定画面で編集している途中の設定。
+  #
+  # 押した値はここへ溜まるだけで、動作は変わらない。保存のボタンが押されたら、変えた項目を save へ渡す。
+  # save は書き出して反映し、できなかったときは理由の文を返す。
+  class DashboardDraft
+    def initialize(
+      @current : -> Config,
+      @translate : Proc(String, Hash(String, String), String),
+      @save : Proc(Config, Array(String), String?),
+    )
+      @draft = @current.call
+      @keys = [] of String
+      @message = ""
+    end
+
+    def tabs : Array(Dashboard::SettingsTab)
+      # 編集していなければ、いまの設定を映す。
+      @draft = @current.call if @keys.empty?
+      DashboardSettings.tabs(@draft, @translate)
+    end
+
+    def bar : Dashboard::SettingsBar
+      Dashboard::SettingsBar.new(
+        message: @message,
+        dirty: dirty?,
+        buttons: [
+          Dashboard::Setting.new(
+            Dashboard::SETTINGS_SAVE, @translate.call("settings.footer.save", {} of String => String),
+            Dashboard::SettingKind::Button, value: "primary", on: true),
+        ],
+      )
+    end
+
+    def dirty? : Bool
+      !@keys.empty? && @draft.to_json != @current.call.to_json
+    end
+
+    def press(key : String, direction : Int32) : Nil
+      case key
+      when Dashboard::SETTINGS_SAVE    then save
+      when Dashboard::SETTINGS_DISCARD then discard
+      else
+        @message = ""
+        adopt(key, DashboardSettings.apply(@draft, key, direction))
+      end
+    end
+
+    def input(key : String, text : String) : Nil
+      @message = ""
+      typed = DashboardSettings.type(@draft, key, text)
+      if typed
+        adopt(key, typed)
+      else
+        label = tabs.flat_map(&.settings).find { |setting| setting.key == key }.try(&.label) || key
+        @message = @translate.call("dashboard.settings.not_integer", {"label" => label, "value" => text})
+      end
+    end
+
+    private def adopt(key : String, updated : Config) : Nil
+      return if updated.to_json == @draft.to_json
+
+      @draft = updated
+      @keys << key unless @keys.includes?(key)
+    end
+
+    private def discard : Nil
+      @keys.clear
+      @draft = @current.call
+      @message = ""
+    end
+
+    private def save : Nil
+      unless dirty?
+        discard
+        return
+      end
+
+      failure = @save.call(@draft, @keys.dup)
+      if failure
+        @message = failure
+      else
+        discard
+        @message = @translate.call("settings.dialog.saved_body", {} of String => String)
+      end
     end
   end
 end

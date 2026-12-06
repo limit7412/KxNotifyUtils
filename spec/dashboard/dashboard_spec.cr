@@ -85,8 +85,12 @@ private class FakeOverlay < Dashboard::OverlayRepository
     true
   end
 
-  def clicks(handle : UInt64, height : Int32) : Array(Dashboard::Click)
-    [] of Dashboard::Click
+  def input(handle : UInt64, height : Int32) : Dashboard::Input
+    Dashboard::Input.new([] of Dashboard::Click)
+  end
+
+  def show_keyboard(handle : UInt64, description : String, text : String, multiline : Bool) : Bool
+    false
   end
 
   def visible?(handle : UInt64) : Bool

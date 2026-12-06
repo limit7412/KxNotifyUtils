@@ -142,10 +142,16 @@ module Dashboard
       check("SetOverlayInputMethod / SetOverlayMouseScale", OverlayPointer.enable(@overlay, handle, width, height))
     end
 
-    def clicks(handle : UInt64, height : Int32) : Array(Click)
-      return [] of Click unless @opened
+    def input(handle : UInt64, height : Int32) : Input
+      return Input.new([] of Click) unless @opened
 
-      OverlayPointer.clicks(@overlay, handle, height)
+      OverlayPointer.input(@overlay, handle, height)
+    end
+
+    def show_keyboard(handle : UInt64, description : String, text : String, multiline : Bool) : Bool
+      return false unless @opened
+
+      check("ShowKeyboardForOverlay", OverlayPointer.show_keyboard(@overlay, handle, description, text, multiline))
     end
 
     def visible?(handle : UInt64) : Bool

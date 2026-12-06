@@ -19,24 +19,45 @@ module Dashboard
   # 直近の通知の 1 行。label は通知の出どころ（アプリ名、PC か Frame か）を表す短い文字列である。
   record Row, at : Time, label : String, label_tone : Tone, title : String
 
-  # 設定の 1 項目を、画面でどう操作させるか。
+  # 設定画面の 1 行を、どう見せて、どう操作させるか。PC 版の設定ウィンドウの部品に対応する。
   enum SettingKind
-    # 入と切。行のどこを押しても切り替わる。
+    # チェック。行のどこを押しても入と切が替わる。
     Toggle
-    # 数値。左右のボタンで減らし、増やす。
+    # 数値（スピン、スライダー）。左右のボタンで減らし、増やす。値を押すとキーボードで打てる。
     Stepper
-    # いくつかの候補から 1 つ。左右のボタンで前後の候補へ移る。
+    # 選択（コンボ、ラジオ）。左右のボタンで前後の候補へ移る。
     Choice
-    # 項目をまとめる見出し。PC 版の設定ウィンドウの枠にあたる。押せない。
+    # 枠の見出し。押せない。
     Heading
+    # 説明や状態を表す文。長ければ折り返す。押せない。
+    Note
+    # 文字を打つ欄。押すとキーボードが出る。
+    Text
+    # 「上書きするか」のチェックと、文字を打つ欄の組。アプリ別ルールの上書きの行に使う。
+    Optional
+    # ボタン。on が偽なら押せない。
+    Button
   end
 
   # 設定画面の 1 行。
   #
-  # key は項目の名前で、押されたときにそのまま変更の依頼へ載る。
+  # key は行の名前で、押されたときにそのまま操作の依頼へ載る。
   # value はいまの値を表す文字列で、言語を選んだあとのものである。
-  # on は Toggle のときだけ意味を持ち、入なら真にする。
-  record Setting, key : String, label : String, kind : SettingKind, value : String, on : Bool = false
+  # on は Toggle と Optional では入かどうか、Button では押せるかどうかを表す。
+  # edit は、キーボードを出すときに最初から入れておく文字である。nil の行はキーボードを出さない。
+  # multiline は、キーボードで改行を打てるようにするかを表す。
+  record Setting, key : String, label : String, kind : SettingKind, value : String = "", on : Bool = false,
+    edit : String? = nil, multiline : Bool = false
+
+  # 設定画面の下に出す帯。保存のボタンと、保存の結果や誤りの文を持つ。
+  #
+  # dirty は、保存していない変更があるかを表す。
+  record SettingsBar, message : String = "", dirty : Bool = false, buttons : Array(Setting) = [] of Setting
+
+  # 下の帯のボタンのうち、画面の進め方（usecase.cr）も知っている名前。
+  # 保存は版ごとの設定が受け、取り消しは、保存せずに戻るときに画面の進め方が頼む。
+  SETTINGS_SAVE    = "action.save"
+  SETTINGS_DISCARD = "action.discard"
 
   # 設定画面のタブ 1 つ。PC 版の設定ウィンドウのタブにあたる。
   record SettingsTab, key : String, label : String, settings : Array(Setting)
@@ -68,5 +89,6 @@ module Dashboard
     note : String,
     rows : Array(Row),
     # 設定画面に並べるタブ。空なら設定のボタンを出さない。
-    settings : Array(SettingsTab) = [] of SettingsTab
+    settings : Array(SettingsTab) = [] of SettingsTab,
+    settings_bar : SettingsBar = SettingsBar.new
 end

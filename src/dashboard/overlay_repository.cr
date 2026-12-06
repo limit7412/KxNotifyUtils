@@ -2,6 +2,12 @@ module Dashboard
   # レーザーで押された位置。画面の左上を原点にした画素で表す。
   record Click, x : Float64, y : Float64
 
+  # 前に読んでから起きた、タブへの入力。
+  #
+  # typed は、キーボードの完了が押されたときに打ってあった文字である。押されていなければ nil。
+  # keyboard_closed は、キーボードが閉じたことを表す。完了を押さずに閉じたときも真になる。
+  record Input, clicks : Array(Click), typed : String? = nil, keyboard_closed : Bool = false
+
   # ダッシュボードのタブを SteamVR へ出す手段。
   #
   # 画面の進め方（usecase.cr）はこの抽象だけを使う。spec では呼び出しを記録する実装へ差し替える。
@@ -24,8 +30,12 @@ module Dashboard
     # レーザーで押せるようにする。押された位置は、幅 width、高さ height の画素の座標で届くようになる。
     abstract def enable_pointer(handle : UInt64, width : Int32, height : Int32) : Bool
 
-    # 前に呼んでから押された位置を、押された順に返す。height は enable_pointer に渡した高さである。
-    abstract def clicks(handle : UInt64, height : Int32) : Array(Click)
+    # 前に呼んでからの入力を返す。height は enable_pointer に渡した高さである。
+    abstract def input(handle : UInt64, height : Int32) : Input
+
+    # SteamVR のキーボードを出す。description は何を打つ欄かの説明、text は最初から入れておく文字である。
+    # 出せなければ false を返す。打った結果は input の typed で受け取る。
+    abstract def show_keyboard(handle : UInt64, description : String, text : String, multiline : Bool) : Bool
 
     # タブが表示されているか。
     abstract def visible?(handle : UInt64) : Bool
