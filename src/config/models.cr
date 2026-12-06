@@ -522,26 +522,6 @@ module Config
       copy
     end
 
-    # 設定の中の 1 か所だけを差し替えた新しいスナップショットを返す。
-    #
-    # path は設定ファイルの中の場所を、外側のキーから順に並べたものである。
-    # 途中のセクションが無ければ作る。型の合わない値を渡すと JSON::Error を投げる。
-    def with_value(path : Array(String), value : JSON::Any) : Root
-      tree = JSON.parse(to_json)
-      node = tree
-      path[0...-1].each do |key|
-        hash = node.as_h
-        child = hash[key]?
-        unless child && child.as_h?
-          child = JSON::Any.new({} of String => JSON::Any)
-          hash[key] = child
-        end
-        node = child
-      end
-      node.as_h[path.last] = value
-      Root.from_json(tree.to_json)
-    end
-
     # 知らせ済みの版の記録だけを差し替えた新しいスナップショットを返す。
     def with_update_notified(tag : String) : Root
       copy = dup_snapshot

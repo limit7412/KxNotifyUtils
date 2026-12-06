@@ -34,17 +34,52 @@ module Dashboard
       mouse.call(handle, pointerof(scale))
     end
 
-    # 溜まっているイベントを読み切り、押して離した位置だけを返す。
-    def self.clicks(table : LibOpenVROverlay::IVROverlayFnTable*, handle : UInt64, height : Int32) : Array(Click)
+    # キーボードで打てる文字数の上限。GetKeyboardText へ渡す領域の大きさでもある。
+    KEYBOARD_MAX_CHARS = 4096
+
+    # 溜まっているイベントを読み切り、押して離した位置と、キーボードの結果を返す。
+    def self.input(table : LibOpenVROverlay::IVROverlayFnTable*, handle : UInt64, height : Int32) : Input
       poll = Proc(UInt64, Void*, UInt32, Bool).new(table.value.poll_next_overlay_event, Pointer(Void).null)
       # 8 バイト境界に置く。Windows の VREvent_t は uint64 を含むので、その境界を前提に書き込まれる。
       buffer = uninitialized UInt64[8]
       bytes = Bytes.new(buffer.to_unsafe.as(UInt8*), EVENT_SIZE)
       found = [] of Click
+      typed = nil.as(String?)
+      closed = false
       while poll.call(handle, buffer.to_unsafe.as(Void*), EVENT_SIZE.to_u32)
-        click(bytes, DATA_OFFSET, height).try { |value| found << value }
+        case IO::ByteFormat::SystemEndian.decode(UInt32, bytes[0, 4])
+        when LibOpenVROverlay::EVENT_KEYBOARD_DONE   then typed = keyboard_text(table)
+        when LibOpenVROverlay::EVENT_KEYBOARD_CLOSED then closed = true
+        else
+          click(bytes, DATA_OFFSET, height).try { |value| found << value }
+        end
       end
-      found
+      Input.new(found, typed, closed)
+    end
+
+    # キーボードを、このオーバーレイに向けて出す。
+    #
+    # フラグは付けない。Minimal を付けると、打った文字が 1 字ずつのイベントで届き、SteamVR は文字を溜めない。
+    # 付けなければ SteamVR が入力欄を持ち、完了を押したときにまとめて読める。
+    def self.show_keyboard(
+      table : LibOpenVROverlay::IVROverlayFnTable*, handle : UInt64, description : String, text : String, multiline : Bool,
+    ) : Int32
+      show = Proc(UInt64, Int32, Int32, UInt32, UInt8*, UInt32, UInt8*, UInt64, Int32).new(
+        table.value.show_keyboard_for_overlay, Pointer(Void).null)
+      line = multiline ? LibOpenVROverlay::TEXT_INPUT_MULTIPLE_LINES : LibOpenVROverlay::TEXT_INPUT_SINGLE_LINE
+      show.call(
+        handle, LibOpenVROverlay::TEXT_INPUT_MODE_NORMAL, line, 0_u32,
+        description.to_unsafe, KEYBOARD_MAX_CHARS.to_u32, text.to_unsafe, 0_u64)
+    end
+
+    # キーボードに打ってある文字を読む。
+    private def self.keyboard_text(table : LibOpenVROverlay::IVROverlayFnTable*) : String
+      get = Proc(UInt8*, UInt32, UInt32).new(table.value.get_keyboard_text, Pointer(Void).null)
+      # UTF-8 では 1 字が 4 バイトまでになる。終端の 1 バイトも足す。
+      size = KEYBOARD_MAX_CHARS * 4 + 1
+      buffer = Bytes.new(size)
+      length = get.call(buffer.to_unsafe, size.to_u32)
+      String.new(buffer[0, Math.min(length.to_i, size - 1)]).scrub
     end
 
     # イベント 1 つから、押して離した位置を取り出す。ほかのイベントなら nil を返す。

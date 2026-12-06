@@ -149,30 +149,6 @@ describe Config::Root do
     end
   end
 
-  describe "#with_value" do
-    it "設定の中の 1 か所だけを差し替え、元のスナップショットは変えない" do
-      root = Config::Root.default
-      updated = root.with_value(["sleep", "schedule", "enabled"], JSON::Any.new(true))
-
-      updated.sleep.schedule.enabled.should be_true
-      updated.sleep.schedule.start_time.should eq root.sleep.schedule.start_time
-      root.sleep.schedule.enabled.should be_false
-    end
-
-    it "途中のセクションが無ければ作る" do
-      root = Config::Root.default
-      root.sources.delete("system_health")
-      updated = root.with_value(["sources", "system_health", "enabled"], JSON::Any.new(true))
-      updated.source("system_health").not_nil!["enabled"].as_bool.should be_true
-    end
-
-    it "型の合わない値は受け付けない" do
-      expect_raises(JSON::Error) do
-        Config::Root.default.with_value(["sleep", "manual_duration_h"], JSON::Any.new("long"))
-      end
-    end
-  end
-
   describe "#with_steamvr" do
     it "元のスナップショットを書き換えずに新しいスナップショットを返す" do
       root = Config::Root.default

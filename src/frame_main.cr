@@ -95,8 +95,14 @@ module KxNotifyUtilsFrame
       parts.sources = build_sources(config, upstream, pc_connected, recent)
       translate = ->(key : String, vars : Hash(String, String)) { KxNotifyUtilsFrame.t(key, vars) }
       presenter = Dashboard::FramePresenter.new(translate)
-      # ダッシュボードで押された変更。画面を描いている途中で作り直さないよう、溜めておいて拍の終わりに反映する。
-      changes = [] of {String, Int32}
+      # ダッシュボードで押された操作。画面を描いている途中で作り直さないよう、溜めておいて拍の終わりに行う。
+      events = [] of Proc(Nil)
+      # 設定画面で押した値は下書きへ入り、保存のボタンで書き出して反映する。
+      draft = Frame::DashboardDraft.new(
+        -> { parts.config },
+        translate,
+        ->(updated : Frame::Config, keys : Array(String)) { change_config(parts, updated, keys, upstream, pc_connected, recent) },
+      )
       dashboard = build_dashboard(
         config,
         -> do
@@ -110,9 +116,10 @@ module KxNotifyUtilsFrame
             battery: reading.try { |value| Dashboard::BatteryStatus.new(value.percent, value.charging) },
             suppressing: parts.sources.try(&.suppressing?) || false,
             recent: recent.entries.dup,
-          )).copy_with(settings: Frame::DashboardSettings.tabs(parts.config, translate))
+          )).copy_with(settings: draft.tabs, settings_bar: draft.bar)
         end,
-        ->(key : String, direction : Int32) { changes << {key, direction}; nil },
+        ->(key : String, direction : Int32) { events << -> { draft.press(key, direction) }; nil },
+        ->(key : String, text : String) { events << -> { draft.input(key, text) }; nil },
       )
 
       upstream.start
@@ -123,12 +130,10 @@ module KxNotifyUtilsFrame
       until stop_requested?
         guard("通知元") { parts.sources.try(&.tick) }
         guard("ダッシュボード") { dashboard.try(&.tick) }
-        next if changes.empty?
-
-        updated = changes.reduce(parts.config) { |current, (key, direction)| Frame::DashboardSettings.apply(current, key, direction) }
-        keys = changes.map(&.first).uniq
-        changes.clear
-        guard("設定の変更") { change_config(parts, updated, keys, upstream, pc_connected, recent) }
+        until events.empty?
+          event = events.shift
+          guard("設定の変更") { event.call }
+        end
       end
       0
     ensure
@@ -151,24 +156,30 @@ module KxNotifyUtilsFrame
       end
     end
 
-    # ダッシュボードから変えた設定を書き出し、変わった部分だけを作り直す。
+    # ダッシュボードで保存された設定を書き出し、変わった部分だけを作り直す。
+    # できなかったときは、画面へ出す理由の文を返す。
     #
     # 書き出すのは、いまの設定ファイルへ、押された項目だけを載せたものである。
     # 常駐の持っている設定の全体で置き換えると、起動のあとに手で書き換えた項目を失う。
     # 手で書き換えたほかの項目は、ファイルには残るが、起動し直すまで動作には表れない。
-    private def change_config(parts : Parts, updated : Frame::Config, keys : Array(String), upstream, pc_connected : -> Bool, recent) : Nil
+    private def change_config(parts : Parts, updated : Frame::Config, keys : Array(String), upstream, pc_connected : -> Bool, recent) : String?
       previous = parts.config
-      return if updated.to_json == previous.to_json
+      return nil if updated.to_json == previous.to_json
 
-      # 先に書き出す。読めない、書けないときは例外で抜け、動作も変えない。画面と設定ファイルが食い違わないようにする。
+      # 先に書き出す。読めない、書けないときは動作も変えない。画面と設定ファイルが食い違わないようにする。
       # 読めない設定ファイルは、利用者が直している途中かもしれないので上書きしない。
-      disk = Frame::Config.load(Frame::Paths.config_path)
-      merged = keys.reduce(disk) { |current, key| Frame::DashboardSettings.copy(updated, current, key) }
-      unless merged.validate.empty?
-        Log.warn { "設定ファイルの内容と合わないため、ダッシュボードからの変更を見送った: #{merged.validate.join(" / ")}" }
-        return
+      begin
+        disk = Frame::Config.load(Frame::Paths.config_path)
+        merged = keys.reduce(disk) { |current, key| Frame::DashboardSettings.copy(updated, current, key) }
+        unless merged.validate.empty?
+          Log.warn { "設定ファイルの内容と合わないため、ダッシュボードからの変更を見送った: #{merged.validate.join(" / ")}" }
+          return KxNotifyUtilsFrame.t("dashboard.settings.frame.conflict")
+        end
+        merged.save(Frame::Paths.config_path)
+      rescue exception
+        Log.error(exception: exception) { "ダッシュボードから変えた設定を書き出せなかった" }
+        return KxNotifyUtilsFrame.t("dashboard.settings.frame.write_failed")
       end
-      merged.save(Frame::Paths.config_path)
       Log.info { "ダッシュボードから設定を変更した" }
       parts.config = updated
 
@@ -191,6 +202,7 @@ module KxNotifyUtilsFrame
       if previous.service_status.enabled != updated.service_status.enabled
         parts.sources.try(&.status=(build_status(updated)))
       end
+      nil
     end
 
     # 中継を作って待ち受けを始める。待ち受けられなければ Socket::Error を投げる。
@@ -266,8 +278,10 @@ module KxNotifyUtilsFrame
 
     # SteamVR のダッシュボードのタブを組み立てる。
     #
-    # snapshot は画面へ出す内容を、change は設定画面で押された変更を受け取る。
-    private def build_dashboard(config, snapshot : -> Dashboard::Snapshot, change : Proc(String, Int32, Nil)) : Dashboard::Usecase?
+    # snapshot は画面へ出す内容を、change は設定画面で押された操作を、input はキーボードで打った文字を受け取る。
+    private def build_dashboard(
+      config, snapshot : -> Dashboard::Snapshot, change : Proc(String, Int32, Nil), input : Proc(String, String, Nil),
+    ) : Dashboard::Usecase?
       return nil unless config.dashboard.enabled
 
       view = Dashboard::View.new(->(key : String, vars : Hash(String, String)) { KxNotifyUtilsFrame.t(key, vars) })
@@ -284,6 +298,7 @@ module KxNotifyUtilsFrame
         snapshot,
         -> { Dashboard::CairoCanvas.create(Dashboard::Icon::SIZE, Dashboard::Icon::SIZE).as(Dashboard::Canvas?) },
         change,
+        input,
       )
     end
 

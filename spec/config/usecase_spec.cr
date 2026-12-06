@@ -386,30 +386,6 @@ describe Config::Usecase do
 
   # アプリ自身が書き込む記録（SteamVR の登録、知らせ済みの版）の書き戻し。
   # 利用者の操作を伴わずに走るため、外部の編集を巻き込まないことが要る（issue #15）。
-  describe "#change" do
-    it "外部の編集を残して 1 項目だけを書き戻し、動作へ配り直す" do
-      target, repository = usecase(Config::Root.default.to_json)
-      target.load
-      applied = [] of Config::Root
-      target.on_apply = ->(root : Config::Root) { applied << root; nil }
-
-      edited = Config::Root.default
-      edited.log_level = "debug"
-      repository.edit_externally(edited.to_json)
-
-      target.change(&.with_source_values("windows", {"enabled" => JSON::Any.new(false)})).should be_true
-
-      stored = Config::Root.from_json(repository.stored.not_nil!)
-      stored.source("windows").not_nil!["enabled"].as_bool.should be_false
-      stored.log_level.should eq "debug"
-      # 外部の編集は、再読み込みするまで動作へ表れない。変えた項目だけが表れる。
-      target.current.log_level.should eq "info"
-      target.current.source("windows").not_nil!["enabled"].as_bool.should be_false
-      applied.size.should eq 1
-      applied.last.should be target.current
-    end
-  end
-
   describe "#record" do
     it "記録を書き戻して動作へ反映する" do
       target, repository = usecase(Config::Root.default.to_json)

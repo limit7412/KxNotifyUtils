@@ -55,12 +55,16 @@ module Dashboard
     end
 
     # tab は設定のページで開くタブの名前である。無いか、その名前のタブが無ければ、先頭のタブを開く。
-    def render(canvas : Canvas, snapshot : Snapshot, page : Page = Page::Status, tab : String? = nil) : Array(Hit)
+    # scroll は、そのタブの何枚目を出すか（0 から）、notice は下の帯へ出す文である。
+    def render(
+      canvas : Canvas, snapshot : Snapshot, page : Page = Page::Status, tab : String? = nil,
+      scroll : Int32 = 0, notice : String = "",
+    ) : Array(Hit)
       canvas.clear(BACKGROUND)
       hits = [] of Hit
       # 設定の項目が無いのに設定のページを頼まれたら、状態のページを出す。戻るボタンしか無い画面になる。
       if page.settings? && !snapshot.settings.empty?
-        settings_page(canvas, snapshot, hits, tab)
+        settings_page(canvas, snapshot, hits, tab, scroll, notice)
       else
         header(canvas, snapshot, hits)
         cards(canvas, snapshot)

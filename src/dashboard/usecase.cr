@@ -39,12 +39,22 @@ module Dashboard
       # 設定の変更を頼む。項目の名前と向き（-1、0、1）を受け取る。
       # 変えた結果は、次に snapshot が返す内容へ表れる。
       @change : Proc(String, Int32, Nil) = ->(_key : String, _direction : Int32) { },
+      # キーボードで打った文字を渡す。項目の名前と、打った文字を受け取る。
+      @input : Proc(String, String, Nil) = ->(_key : String, _text : String) { },
     )
       @page = Page::Status
       @drawn_page = Page::Status
       # 設定のページで開いているタブの名前。nil なら先頭のタブを開く。
       @tab = nil.as(String?)
       @drawn_tab = nil.as(String?)
+      # 開いているタブの何枚目を出しているか。
+      @scroll = 0
+      @drawn_scroll = 0
+      # キーボードで打っている項目の名前。打っていなければ nil。
+      @editing = nil.as(String?)
+      # 保存せずに戻ろうとしたことを、いちど知らせたか。知らせたあとにもういちど押すと、変更を捨てて戻る。
+      @close_warned = false
+      @drawn_notice = ""
       @hits = [] of Hit
       @handle = nil.as(UInt64?)
       @drawn = nil.as(Snapshot?)
@@ -59,6 +69,8 @@ module Dashboard
 
     getter page : Page
     getter tab : String?
+    getter scroll : Int32
+    getter editing : String?
 
     # 主ループから繰り返し呼ぶ。
     def tick(now : Time::Instant = Time.instant) : Nil
@@ -92,17 +104,30 @@ module Dashboard
 
     # 押されたときに行うことを、名前から実行する。知らない名前は無視する。
     def act(action : String) : Nil
+      # 戻る以外を押したら、保存していないことの知らせを消す。続けて 2 回押したときだけ変更を捨てる。
+      warned = @close_warned
+      @close_warned = false
+
       case action
-      when View::ACTION_OPEN_SETTINGS  then @page = Page::Settings
-      when View::ACTION_CLOSE_SETTINGS then @page = Page::Status
+      when View::ACTION_OPEN_SETTINGS
+        @page = Page::Settings
+        @scroll = 0
+      when View::ACTION_CLOSE_SETTINGS
+        close_settings(warned)
       else
         if action.starts_with?(View::ACTION_TAB_PREFIX)
           @tab = action.lchop(View::ACTION_TAB_PREFIX)
+          @scroll = 0
           return
         end
+        if action.starts_with?(View::ACTION_SCROLL_PREFIX)
+          action.lchop(View::ACTION_SCROLL_PREFIX).to_i?.try { |index| @scroll = Math.max(index, 0) }
+          return
+        end
+        return edit(action.lchop(View::ACTION_EDIT_PREFIX)) if action.starts_with?(View::ACTION_EDIT_PREFIX)
         return unless action.starts_with?(View::ACTION_SET_PREFIX)
 
-        # 項目の名前に区切りの字は入れない決まりだが、向きは必ず末尾にあるので、後ろから分ける。
+        # 項目の名前に区切りの字が入っていても、向きは必ず末尾にあるので、後ろから分ける。
         key, _, direction = action.lchop(View::ACTION_SET_PREFIX).rpartition(':')
         value = direction.to_i?
         return if key.empty? || value.nil?
@@ -111,13 +136,58 @@ module Dashboard
       end
     end
 
-    # 押された位置を読み、当たった場所の処理を行う。何か処理したら真を返す。
+    # 設定のページから戻る。
+    #
+    # 保存していない変更があれば、いちどは知らせるだけにする。PC 版の設定ウィンドウが閉じる前に確かめるのと同じである。
+    # 知らせたあとにもういちど押されたら、変更を捨てて戻る。
+    private def close_settings(warned : Bool) : Nil
+      dirty = @snapshot.call.settings_bar.dirty
+      if dirty && !warned
+        @close_warned = true
+        return
+      end
+
+      @change.call(SETTINGS_DISCARD, 0) if dirty
+      @page = Page::Status
+      @scroll = 0
+    end
+
+    # 項目の欄を打つために、キーボードを出す。
+    #
+    # 最初から入れておく文字は、いま描いてある画面の項目から取る。利用者が見て押した値と同じにするためである。
+    private def edit(key : String) : Nil
+      handle = @handle
+      return unless handle
+
+      setting = (@drawn || @snapshot.call).settings.each.flat_map(&.settings.each).find do |candidate|
+        candidate.key == key && !candidate.edit.nil?
+      end
+      text = setting.try(&.edit)
+      return unless setting && text
+
+      if @repository.show_keyboard(handle, setting.label, text, setting.multiline)
+        @editing = key
+      else
+        Log.warn { "キーボードを出せなかった: #{key}" }
+      end
+    end
+
+    # 押された位置と打たれた文字を読み、処理を行う。何か処理したら真を返す。
     private def pointer(now : Time::Instant) : Bool
       handle = @handle
       return false unless handle
 
       acted = false
-      @repository.clicks(handle, View::HEIGHT).each do |click|
+      input = @repository.input(handle, View::HEIGHT)
+      if typed = input.typed
+        @editing.try { |key| @input.call(key, typed) }
+        @editing = nil
+        acted = true
+      end
+      # 完了を押さずに閉じたときは、何も変えない。
+      @editing = nil if input.keyboard_closed
+
+      input.clicks.each do |click|
         hit = @hits.find(&.contains?(click.x, click.y))
         next unless hit
 
@@ -145,6 +215,9 @@ module Dashboard
       @drawn = nil
       @page = Page::Status
       @tab = nil
+      @scroll = 0
+      @editing = nil
+      @close_warned = false
       # 押せなくても画面は見られるので、失敗しても先へ進む。
       unless @repository.enable_pointer(handle, View::WIDTH, View::HEIGHT)
         Log.warn { "ダッシュボードをレーザーで操作できるようにできなかった" }
@@ -175,7 +248,9 @@ module Dashboard
       return unless handle
 
       snapshot = @snapshot.call
-      return if snapshot == @drawn && @page == @drawn_page && @tab == @drawn_tab
+      notice = @close_warned ? @view.unsaved_notice : ""
+      unchanged = snapshot == @drawn && @page == @drawn_page && @tab == @drawn_tab
+      return if unchanged && @scroll == @drawn_scroll && notice == @drawn_notice
 
       canvas = @canvas.call
       unless canvas
@@ -185,7 +260,7 @@ module Dashboard
         return
       end
 
-      hits = @view.render(canvas, snapshot, @page, @tab)
+      hits = @view.render(canvas, snapshot, @page, @tab, @scroll, notice)
       if @repository.set_raw(handle, canvas.rgba, canvas.width, canvas.height)
         # 押せる場所は、画面を渡せたときだけ差し替える。
         # 渡せなかった間は前の画面が出たままなので、押された位置もその画面の場所と突き合わせる。
@@ -193,6 +268,8 @@ module Dashboard
         @drawn = snapshot
         @drawn_page = @page
         @drawn_tab = @tab
+        @drawn_scroll = @scroll
+        @drawn_notice = notice
       end
     end
 

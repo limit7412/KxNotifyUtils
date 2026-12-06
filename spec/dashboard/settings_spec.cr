@@ -1,7 +1,5 @@
 require "../spec_helper"
 require "../../src/dashboard/frame_presenter"
-require "../../src/config/models"
-require "../../src/dashboard/pc_settings"
 require "../../src/dashboard/shared_openvr_overlay"
 require "../../src/dashboard/usecase"
 require "../../src/frame/dashboard_settings"
@@ -80,10 +78,24 @@ private class PointerOverlay < Dashboard::OverlayRepository
     true
   end
 
-  def clicks(handle : UInt64, height : Int32) : Array(Dashboard::Click)
-    found = @pending.dup
+  # 次に読まれたときに返す、キーボードの結果。
+  property typed : String? = nil
+  property? keyboard_closed : Bool = false
+  # 出したキーボード。説明、最初の文字、改行を打てるかの順である。
+  getter keyboards = [] of {String, String, Bool}
+  property? accept_keyboard : Bool = true
+
+  def input(handle : UInt64, height : Int32) : Dashboard::Input
+    found = Dashboard::Input.new(@pending.dup, @typed, keyboard_closed?)
     @pending.clear
+    @typed = nil
+    @keyboard_closed = false
     found
+  end
+
+  def show_keyboard(handle : UInt64, description : String, text : String, multiline : Bool) : Bool
+    @keyboards << {description, text, multiline} if accept_keyboard?
+    accept_keyboard?
   end
 
   def visible?(handle : UInt64) : Bool
@@ -350,6 +362,9 @@ module FakePointerCalls
   class_property input_method = -1
   class_property scale = {0.0_f32, 0.0_f32}
   class_property events = [] of {UInt32, Float32, Float32}
+  # キーボードに打ってある文字と、出すように頼まれたキーボード（説明、最初の文字、行の種類、フラグ）。
+  class_property keyboard_text = ""
+  class_property shown = [] of {String, String, Int32, UInt32}
 
   def self.table : Dashboard::LibOpenVROverlay::IVROverlayFnTable*
     table = Pointer(Dashboard::LibOpenVROverlay::IVROverlayFnTable).malloc(1)
@@ -375,11 +390,66 @@ module FakePointerCalls
         false
       end
     end.pointer
+    table.value.show_keyboard_for_overlay = ->(_handle : UInt64, _mode : Int32, line : Int32, flags : UInt32, description : UInt8*, _max : UInt32, text : UInt8*, _user : UInt64) do
+      FakePointerCalls.shown << {String.new(description), String.new(text), line, flags}
+      0
+    end.pointer
+    table.value.get_keyboard_text = ->(buffer : UInt8*, size : UInt32) do
+      bytes = FakePointerCalls.keyboard_text.to_slice
+      length = Math.min(bytes.size, size.to_i - 1)
+      buffer.copy_from(bytes.to_unsafe, length)
+      buffer[length] = 0_u8
+      length.to_u32
+    end.pointer
     table
   end
 end
 
 describe Dashboard::OverlayPointer do
+  it "キーボードを、フラグを付けずに出す。改行を打てるかは行の種類で伝える" do
+    FakePointerCalls.shown.clear
+    table = FakePointerCalls.table
+    Dashboard::OverlayPointer.show_keyboard(table, 7_u64, "ホスト名", "frame.local", false).should eq 0
+    Dashboard::OverlayPointer.show_keyboard(table, 7_u64, "対象", "a\nb", true).should eq 0
+
+    FakePointerCalls.shown.should eq [
+      {"ホスト名", "frame.local", Dashboard::LibOpenVROverlay::TEXT_INPUT_SINGLE_LINE, 0_u32},
+      {"対象", "a\nb", Dashboard::LibOpenVROverlay::TEXT_INPUT_MULTIPLE_LINES, 0_u32},
+    ]
+  end
+
+  it "キーボードの完了が届いたら、打ってある文字を読む" do
+    FakePointerCalls.events.clear
+    FakePointerCalls.keyboard_text = "frame.local と日本語"
+    FakePointerCalls.events << {1202_u32, 0.0_f32, 0.0_f32}
+    FakePointerCalls.events << {1200_u32, 0.0_f32, 0.0_f32}
+
+    input = Dashboard::OverlayPointer.input(FakePointerCalls.table, 7_u64, 640)
+    input.typed.should eq "frame.local と日本語"
+    input.keyboard_closed.should be_true
+    input.clicks.should be_empty
+  end
+
+  it "完了を押さずに閉じたときは、文字を読まない" do
+    FakePointerCalls.events.clear
+    FakePointerCalls.events << {1200_u32, 0.0_f32, 0.0_f32}
+
+    input = Dashboard::OverlayPointer.input(FakePointerCalls.table, 7_u64, 640)
+    input.typed.should be_nil
+    input.keyboard_closed.should be_true
+  end
+
+  it "借りた接続でも、同じ手順でキーボードを出す" do
+    FakePointerCalls.shown.clear
+    table = FakePointerCalls.table.as(Void*)
+    overlay = Dashboard::SharedOpenVROverlay.new(-> { true }, -> { 1_i64 }, ->(_version : String) { table })
+    overlay.show_keyboard(7_u64, "欄", "値", false).should be_false
+
+    overlay.open
+    overlay.show_keyboard(7_u64, "欄", "値", false).should be_true
+    FakePointerCalls.shown.size.should eq 1
+  end
+
   it "マウスの入力と、画素の大きさの座標を頼む" do
     error = Dashboard::OverlayPointer.enable(FakePointerCalls.table, 7_u64, 1024, 640)
 
@@ -395,8 +465,10 @@ describe Dashboard::OverlayPointer do
     FakePointerCalls.events << {301_u32, 3.0_f32, 4.0_f32}
     FakePointerCalls.events << {302_u32, 10.0_f32, 640.0_f32}
 
-    clicks = Dashboard::OverlayPointer.clicks(FakePointerCalls.table, 7_u64, 640)
-    clicks.should eq [Dashboard::Click.new(100.0, 600.0), Dashboard::Click.new(10.0, 0.0)]
+    input = Dashboard::OverlayPointer.input(FakePointerCalls.table, 7_u64, 640)
+    input.typed.should be_nil
+    input.keyboard_closed.should be_false
+    input.clicks.should eq [Dashboard::Click.new(100.0, 600.0), Dashboard::Click.new(10.0, 0.0)]
     FakePointerCalls.events.should be_empty
   end
 
@@ -408,12 +480,12 @@ describe Dashboard::OverlayPointer do
     table = FakePointerCalls.table.as(Void*)
     overlay = Dashboard::SharedOpenVROverlay.new(-> { true }, -> { 1_i64 }, ->(_version : String) { table })
     overlay.enable_pointer(7_u64, 1024, 640).should be_false
-    overlay.clicks(7_u64, 640).should be_empty
+    overlay.input(7_u64, 640).clicks.should be_empty
 
     overlay.open
     overlay.enable_pointer(7_u64, 1024, 640).should be_true
     FakePointerCalls.events << {302_u32, 5.0_f32, 5.0_f32}
-    overlay.clicks(7_u64, 640).should eq [Dashboard::Click.new(5.0, 635.0)]
+    overlay.input(7_u64, 640).clicks.should eq [Dashboard::Click.new(5.0, 635.0)]
   end
 end
 
@@ -526,149 +598,337 @@ describe Frame::DashboardSettings do
   end
 end
 
-# 設定画面が値を読む JSON。初期設定に、通知先と通知元の書かれていないキーを足す。
-private def pc_tree : JSON::Any
-  tree = JSON.parse(Config::Root.default.to_json)
-  sink = tree["sinks"].as_h["xsoverlay"].as_h
-  sink["destination"] = JSON::Any.new("auto")
-  sink["transport"] = JSON::Any.new("websocket")
-  tree["sources"].as_h["system_health"] = JSON.parse(%({"enabled": false, "polling_interval_s": 5}))
-  tree
+private def bar_snapshot(settings : Array(Dashboard::Setting), dirty : Bool = false, message : String = "")
+  settings_snapshot(settings).copy_with(settings_bar: Dashboard::SettingsBar.new(
+    message: message, dirty: dirty,
+    buttons: [
+      Dashboard::Setting.new("action.test", "テスト通知を送信", Dashboard::SettingKind::Button, on: true),
+      Dashboard::Setting.new(Dashboard::SETTINGS_SAVE, "保存", Dashboard::SettingKind::Button, value: "primary", on: true),
+    ]))
 end
 
-private def pc_runtime(relaying = true, sleeping = false)
-  Dashboard::PcRuntime.new(relaying: relaying, sleeping: sleeping)
+private def many_settings(count : Int32) : Array(Dashboard::Setting)
+  Array.new(count) { |index| Dashboard::Setting.new("row.#{index}", "項目 #{index}", Dashboard::SettingKind::Toggle) }
 end
 
-private def pc_change(key : String, direction : Int32, tree = pc_tree)
-  Dashboard::PcSettings.change(tree, key, direction)
-end
-
-describe Dashboard::PcSettings do
+describe "設定のページの文字入力とページ送り" do
   before_each { Runtime::I18n.locale = "ja" }
 
-  it "設定ウィンドウと同じ名前のタブを、同じ順に並べる" do
-    tabs = Dashboard::PcSettings.tabs(pc_tree, pc_runtime, settings_translate)
-    tabs.map(&.label).should eq ["全般", "睡眠時の停止", "監視対象", "システムヘルス", "通知先", "既定の通知設定"]
-  end
-
-  it "タブの中は、設定ウィンドウと同じ枠と項目の名前で並べる" do
-    tabs = Dashboard::PcSettings.tabs(pc_tree, pc_runtime, settings_translate)
-    tabs[1].settings.map(&.label).should eq [
-      "スケジュール", "決まった時間帯は中継しない", "開始時刻", "終了時刻",
-      "おやすみモード", "おやすみモード", "おやすみモードの長さ (時間)",
-      "OyasumiVR", "OyasumiVR の睡眠モード中は中継しない", "睡眠モードの確認間隔 (秒)",
+  it "文字を打つ行は、行のどこを押してもキーボードを頼む。打てない行に押せる場所は無い" do
+    settings = [
+      Dashboard::Setting.new("host", "ホスト名", Dashboard::SettingKind::Text, value: "localhost", edit: "localhost"),
+      Dashboard::Setting.new("locked", "固定の表示時間", Dashboard::SettingKind::Text, value: "1.0"),
     ]
-    tabs[2].settings.map(&.kind.heading?).should eq [true, false, false, true, false, true, false, false]
+    hits = settings_view.render(Dashboard::SettingsSpecCanvas.new, settings_snapshot(settings), Dashboard::Page::Settings)
+
+    hits.count(&.action.==("edit:host")).should eq 2
+    hits.any?(&.action.includes?("locked")).should be_false
   end
 
-  it "いまの値を出す" do
-    tabs = Dashboard::PcSettings.tabs(pc_tree, pc_runtime(relaying: false, sleeping: true), settings_translate)
-    settings = tabs.flat_map(&.settings)
-    find = ->(key : String) { settings.find! { |setting| setting.key == key } }
+  it "数値の行は、左右のボタンのほかに、値を押すとキーボードを頼む" do
+    settings = [Dashboard::Setting.new("port", "ポート", Dashboard::SettingKind::Stepper, value: "42070", edit: "42070")]
+    hits = settings_view.render(Dashboard::SettingsSpecCanvas.new, settings_snapshot(settings), Dashboard::Page::Settings)
 
-    find.call("runtime.relaying").on.should be_false
-    find.call("runtime.sleeping").on.should be_true
-    find.call("log_level").value.should eq "info"
-    find.call("update.channel").value.should eq "stable: 安定版だけ受け取る"
-    find.call("sleep.schedule.start").value.should eq "01:00"
-    find.call("sources.windows.polling_interval_ms").value.should eq "500"
-    find.call("sinks.xsoverlay.destination").value.should eq "自動"
-    find.call("defaults.dynamic_timeout").value.should eq "標準 (3 から 15 秒)"
-    find.call("defaults.opacity").value.should eq "0.75"
+    hits.map(&.action).should contain "set:port:-1"
+    hits.map(&.action).should contain "set:port:1"
+    hits.map(&.action).should contain "edit:port"
   end
 
-  it "どのタブの項目も 1 画面に収まる" do
-    tabs = Dashboard::PcSettings.tabs(pc_tree, pc_runtime, settings_translate)
-    tabs.each do |tab|
-      tab.settings.size.should eq Dashboard::PcSettings::TABS.find!(&.key.==(tab.key)).items.size
-      hits = settings_view.render(Dashboard::SettingsSpecCanvas.new, settings_snapshot(tabs: tabs), Dashboard::Page::Settings, tab.key)
-      tab.settings.reject(&.kind.heading?).each do |setting|
-        hits.any?(&.action.starts_with?("set:#{setting.key}:")).should be_true
+  it "上書きの行は、チェックの側で入と切を替え、欄の側でキーボードを頼む。切の間は打てない" do
+    on = [Dashboard::Setting.new("rule.icon", "アイコン", Dashboard::SettingKind::Optional, value: "app", on: true, edit: "app")]
+    off = [Dashboard::Setting.new("rule.icon", "アイコン", Dashboard::SettingKind::Optional)]
+    view = settings_view
+
+    view.render(Dashboard::SettingsSpecCanvas.new, settings_snapshot(on), Dashboard::Page::Settings)
+      .map(&.action).should contain "edit:rule.icon"
+    actions = view.render(Dashboard::SettingsSpecCanvas.new, settings_snapshot(off), Dashboard::Page::Settings).map(&.action)
+    actions.should contain "set:rule.icon:0"
+    actions.should_not contain "edit:rule.icon"
+  end
+
+  it "押せないボタンに押せる場所は無い。tab: で始まるボタンはタブへ移る" do
+    settings = [
+      Dashboard::Setting.new("steamvr.register", "登録", Dashboard::SettingKind::Button),
+      Dashboard::Setting.new("open.page", "ページを開く", Dashboard::SettingKind::Button, on: true),
+      Dashboard::Setting.new("tab:health", "システムヘルスを開く", Dashboard::SettingKind::Button, on: true),
+    ]
+    actions = settings_view.render(Dashboard::SettingsSpecCanvas.new, settings_snapshot(settings), Dashboard::Page::Settings).map(&.action)
+
+    actions.should_not contain "set:steamvr.register:0"
+    actions.should contain "set:open.page:0"
+    actions.count(&.==("tab:health")).should eq 1
+  end
+
+  it "1 画面に収まらない行は枚に分け、どの行もどこかの枚に出す" do
+    view = settings_view
+    snapshot = settings_snapshot(many_settings(25))
+    sheets = view.sheet_count(Dashboard::SettingsSpecCanvas.new, snapshot)
+    sheets.should be > 1
+
+    seen = [] of String
+    sheets.times do |index|
+      hits = view.render(Dashboard::SettingsSpecCanvas.new, snapshot, Dashboard::Page::Settings, nil, index)
+      hits.each do |hit|
+        (hit.y >= 0 && hit.y + hit.h <= Dashboard::View::HEIGHT).should be_true
+        seen << hit.action if hit.action.starts_with?("set:row.")
       end
+      # 端の枚では、その先へ送るボタンを出さない。
+      hits.any?(&.action.==("scroll:#{index - 1}")).should eq(index > 0)
+      hits.any?(&.action.==("scroll:#{index + 1}")).should eq(index < sheets - 1)
     end
+    seen.sort.should eq many_settings(25).map { |setting| "set:#{setting.key}:0" }.sort
   end
 
-  it "値の無い項目は出さない" do
-    tree = pc_tree
-    tree["sources"].as_h.delete("system_health")
-    settings = Dashboard::PcSettings.tabs(tree, pc_runtime, settings_translate).flat_map(&.settings)
-    settings.map(&.key).should_not contain "sources.system_health.enabled"
+  it "見出しは、続く行と同じ枚へ置く" do
+    view = settings_view
+    settings = many_settings(8) + [
+      Dashboard::Setting.new("", "まとまり", Dashboard::SettingKind::Heading),
+      Dashboard::Setting.new("tail", "最後の行", Dashboard::SettingKind::Toggle),
+    ]
+    snapshot = settings_snapshot(settings)
+    canvas = Dashboard::SettingsSpecCanvas.new
+    view.render(canvas, snapshot, Dashboard::Page::Settings, nil, 1)
+
+    canvas.texts.should contain "まとまり"
+    canvas.texts.should contain "最後の行"
   end
 
-  it "入と切、候補、数値を動かし、書き換える場所と新しい値を返す" do
-    pc_change("update.check_enabled", 0).should eq({["update", "check_enabled"], JSON::Any.new(false)})
-    pc_change("sinks.xsoverlay.destination", 1).should eq({["sinks", "xsoverlay", "destination"], JSON::Any.new("pc")})
-    pc_change("sinks.xsoverlay.destination", -1).not_nil![1].should eq JSON::Any.new("frame")
-    pc_change("sources.windows.polling_interval_ms", 1).not_nil![1].should eq JSON::Any.new(600_i64)
-    pc_change("sources.windows.polling_interval_ms", -1).not_nil![1].should eq JSON::Any.new(400_i64)
-    pc_change("defaults.opacity", 1).not_nil![1].should eq JSON::Any.new(0.8)
-    pc_change("defaults.opacity", -1).not_nil![1].should eq JSON::Any.new(0.7)
-    pc_change("defaults.timeout", -1).not_nil![1].should eq JSON::Any.new(0.5)
+  it "長い説明は折り返して、すべての字を出す" do
+    text = "あ" * 160
+    canvas = Dashboard::SettingsSpecCanvas.new
+    settings_view.render(canvas, settings_snapshot([Dashboard::Setting.new("", text, Dashboard::SettingKind::Note)]), Dashboard::Page::Settings)
+
+    lines = canvas.texts.select(&.starts_with?("あ"))
+    lines.size.should be > 1
+    lines.join.should eq text
   end
 
-  it "範囲の端では動かさない" do
-    tree = pc_tree
-    tree["sleep"].as_h["manual_duration_h"] = JSON::Any.new(24_i64)
-    pc_change("sleep.manual_duration_h", 1, tree).should be_nil
-    tree["defaults"].as_h["timeout"] = JSON::Any.new(0.5)
-    pc_change("defaults.timeout", -1, tree).should be_nil
-  end
+  it "下の帯にボタンと文を出す。画面の側の知らせがあれば、そちらを出す" do
+    view = settings_view
+    canvas = Dashboard::SettingsSpecCanvas.new
+    hits = view.render(canvas, bar_snapshot(sample_settings, message: "保存しました"), Dashboard::Page::Settings)
+    hits.map(&.action).should contain "set:action.save:0"
+    hits.map(&.action).should contain "set:action.test:0"
+    canvas.texts.should contain "保存しました"
 
-  it "時刻を 30 分ずつ動かし、日付をまたいで回る" do
-    pc_change("sleep.schedule.start", 1).not_nil![1].should eq JSON::Any.new("01:30")
-    pc_change("sleep.schedule.start", -1).not_nil![1].should eq JSON::Any.new("00:30")
-    tree = pc_tree
-    tree["sleep"].as_h["schedule"].as_h["start"] = JSON::Any.new("23:45")
-    pc_change("sleep.schedule.start", 1, tree).not_nil![1].should eq JSON::Any.new("00:00")
-    pc_change("sleep.schedule.start", -1, tree).not_nil![1].should eq JSON::Any.new("23:30")
-  end
-
-  it "簡単設定は、候補の係数の組へ差し替える" do
-    path, value = pc_change("defaults.dynamic_timeout", 1).not_nil!
-    path.should eq ["defaults", "dynamic_timeout"]
-    Config::DynamicTimeout.from_json(value.to_json).preset_name.should eq "long"
-
-    tree = pc_tree
-    tree["defaults"].as_h["dynamic_timeout"] = JSON.parse(%({"base": 1.5, "reading_speed": 10.0, "min": 2.0, "max": 9.0}))
-    settings = Dashboard::PcSettings.tabs(tree, pc_runtime, settings_translate).flat_map(&.settings)
-    settings.find! { |setting| setting.key == "defaults.dynamic_timeout" }.value.should eq "カスタム (係数を自分で決める)"
-    Config::DynamicTimeout.from_json(pc_change("defaults.dynamic_timeout", 1, tree).not_nil![1].to_json).preset_name.should eq "shortest"
-  end
-
-  it "設定ファイルに残らない項目と、知らない項目では何も返さない" do
-    pc_change("runtime.relaying", 0).should be_nil
-    pc_change("sinks.xsoverlay.frame_token", 1).should be_nil
-    pc_change("", 0).should be_nil
-  end
-
-  it "返した値は、設定へ載せると検証できる形になる" do
-    root = Config::Root.default
-    Dashboard::PcSettings::TABS.flat_map(&.items).reject { |item| item.type.heading? || item.type.runtime? }.each do |item|
-      [-1, 1].each do |direction|
-        change = pc_change(item.key, direction)
-        next unless change
-        root.with_value(change[0], change[1]).to_json.should_not be_empty
-      end
-    end
+    canvas = Dashboard::SettingsSpecCanvas.new
+    view.render(canvas, bar_snapshot(sample_settings, message: "保存しました"), Dashboard::Page::Settings, nil, 0, "破棄しますか")
+    canvas.texts.should contain "破棄しますか"
+    canvas.texts.should_not contain "保存しました"
   end
 end
 
-describe "ダッシュボードの設定の文言" do
-  it "どの言語にも、タブ、項目、値の文言がある" do
-    Runtime::I18n::LOCALES.each_key do |code|
-      Runtime::I18n.locale = code
-      tabs = Dashboard::PcSettings.tabs(pc_tree, pc_runtime, settings_translate) +
-             Frame::DashboardSettings.tabs(Frame::Config.new, settings_translate)
-      texts = tabs.map(&.label) + tabs.flat_map(&.settings).flat_map { |setting| [setting.label, setting.value] }
-      %w[open close title on off destination.auto destination.pc destination.frame].each do |key|
-        texts << Runtime::I18n.t("dashboard.settings.#{key}")
-      end
-      texts.each do |text|
-        text.should_not start_with("dashboard.")
-        text.should_not start_with("settings.")
-      end
-    end
-    Runtime::I18n.locale = "ja"
+describe "設定のページの進め方" do
+  before_each { Runtime::I18n.locale = "ja" }
+
+  it "欄を押すとキーボードを出し、完了で打った文字を渡す" do
+    overlay = PointerOverlay.new
+    typed = [] of {String, String}
+    settings = [Dashboard::Setting.new("host", "ホスト名", Dashboard::SettingKind::Text, value: "localhost", edit: "localhost")]
+    usecase = Dashboard::Usecase.new(overlay, settings_view, "KxNotifyUtils",
+      -> { Dashboard::SettingsSpecCanvas.new.as(Dashboard::Canvas?) }, -> { settings_snapshot(settings) },
+      input: ->(key : String, text : String) { typed << {key, text}; nil })
+    now = Time.instant
+    usecase.tick(now)
+    usecase.act(Dashboard::View::ACTION_OPEN_SETTINGS)
+    usecase.tick(now + 2.seconds)
+
+    page = settings_view.render(Dashboard::SettingsSpecCanvas.new, settings_snapshot(settings), Dashboard::Page::Settings)
+    overlay.pending << center(hit_for(page, "edit:host"))
+    usecase.tick(now + 2100.milliseconds)
+    overlay.keyboards.should eq [{"ホスト名", "localhost", false}]
+    usecase.editing.should eq "host"
+
+    overlay.typed = "frame.local"
+    overlay.keyboard_closed = true
+    usecase.tick(now + 2200.milliseconds)
+    typed.should eq [{"host", "frame.local"}]
+    usecase.editing.should be_nil
+  end
+
+  it "完了を押さずにキーボードを閉じたら、何も渡さない" do
+    overlay = PointerOverlay.new
+    typed = [] of {String, String}
+    settings = [Dashboard::Setting.new("host", "ホスト名", Dashboard::SettingKind::Text, value: "a", edit: "a")]
+    usecase = Dashboard::Usecase.new(overlay, settings_view, "KxNotifyUtils",
+      -> { Dashboard::SettingsSpecCanvas.new.as(Dashboard::Canvas?) }, -> { settings_snapshot(settings) },
+      input: ->(key : String, text : String) { typed << {key, text}; nil })
+    now = Time.instant
+    usecase.tick(now)
+    usecase.act("edit:host")
+    usecase.editing.should eq "host"
+
+    overlay.keyboard_closed = true
+    usecase.tick(now + 100.milliseconds)
+    usecase.editing.should be_nil
+
+    # あとから届いた文字は、どの欄のものか分からないので捨てる。
+    overlay.typed = "遅れて届いた"
+    usecase.tick(now + 200.milliseconds)
+    typed.should be_empty
+  end
+
+  it "打てない行と、知らない行では、キーボードを出さない" do
+    overlay = PointerOverlay.new
+    settings = [Dashboard::Setting.new("locked", "固定", Dashboard::SettingKind::Text, value: "1.0")]
+    usecase = Dashboard::Usecase.new(overlay, settings_view, "KxNotifyUtils",
+      -> { Dashboard::SettingsSpecCanvas.new.as(Dashboard::Canvas?) }, -> { settings_snapshot(settings) })
+    usecase.tick
+
+    usecase.act("edit:locked")
+    usecase.act("edit:unknown")
+    overlay.keyboards.should be_empty
+    usecase.editing.should be_nil
+  end
+
+  it "枚を送ると描き直し、タブを替えると先頭の枚へ戻る" do
+    overlay = PointerOverlay.new
+    tabs = [
+      Dashboard::SettingsTab.new("first", "最初", many_settings(25)),
+      Dashboard::SettingsTab.new("second", "次", sample_settings),
+    ]
+    usecase = Dashboard::Usecase.new(overlay, settings_view, "KxNotifyUtils",
+      -> { Dashboard::SettingsSpecCanvas.new.as(Dashboard::Canvas?) }, -> { settings_snapshot(tabs: tabs) })
+    now = Time.instant
+    usecase.tick(now)
+    usecase.act(Dashboard::View::ACTION_OPEN_SETTINGS)
+    usecase.tick(now + 2.seconds)
+    frames = overlay.frames
+
+    page = settings_view.render(Dashboard::SettingsSpecCanvas.new, settings_snapshot(tabs: tabs), Dashboard::Page::Settings)
+    overlay.pending << center(hit_for(page, "scroll:1"))
+    usecase.tick(now + 2100.milliseconds)
+    usecase.scroll.should eq 1
+    overlay.frames.should eq frames + 1
+
+    usecase.act("tab:second")
+    usecase.scroll.should eq 0
+  end
+
+  it "保存していない変更があるまま戻ろうとしたら、いちどは知らせるだけにし、もういちど押すと捨てて戻る" do
+    overlay = PointerOverlay.new
+    changes = [] of {String, Int32}
+    canvases = [] of Dashboard::SettingsSpecCanvas
+    usecase = Dashboard::Usecase.new(overlay, settings_view, "KxNotifyUtils",
+      -> { canvas = Dashboard::SettingsSpecCanvas.new; canvases << canvas; canvas.as(Dashboard::Canvas?) },
+      -> { bar_snapshot(sample_settings, dirty: true) },
+      change: ->(key : String, direction : Int32) { changes << {key, direction}; nil })
+    now = Time.instant
+    usecase.tick(now)
+    usecase.act(Dashboard::View::ACTION_OPEN_SETTINGS)
+    usecase.tick(now + 2.seconds)
+
+    usecase.act(Dashboard::View::ACTION_CLOSE_SETTINGS)
+    usecase.page.settings?.should be_true
+    changes.should be_empty
+    usecase.tick(now + 4.seconds)
+    canvases.last.texts.should contain Runtime::I18n.t("dashboard.settings.unsaved_close")
+
+    usecase.act(Dashboard::View::ACTION_CLOSE_SETTINGS)
+    usecase.page.status?.should be_true
+    changes.should eq [{Dashboard::SETTINGS_DISCARD, 0}]
+  end
+
+  it "知らせたあとにほかの操作をしたら、戻るときにもういちど知らせる" do
+    changes = [] of {String, Int32}
+    usecase = Dashboard::Usecase.new(PointerOverlay.new, settings_view, "KxNotifyUtils",
+      -> { Dashboard::SettingsSpecCanvas.new.as(Dashboard::Canvas?) }, -> { bar_snapshot(sample_settings, dirty: true) },
+      change: ->(key : String, direction : Int32) { changes << {key, direction}; nil })
+    usecase.act(Dashboard::View::ACTION_OPEN_SETTINGS)
+
+    usecase.act(Dashboard::View::ACTION_CLOSE_SETTINGS)
+    usecase.act("set:a.toggle:0")
+    usecase.act(Dashboard::View::ACTION_CLOSE_SETTINGS)
+    usecase.page.settings?.should be_true
+    changes.should eq [{"a.toggle", 0}]
+  end
+
+  it "変更が無ければ、戻るボタンですぐ戻る" do
+    changes = [] of {String, Int32}
+    usecase = Dashboard::Usecase.new(PointerOverlay.new, settings_view, "KxNotifyUtils",
+      -> { Dashboard::SettingsSpecCanvas.new.as(Dashboard::Canvas?) }, -> { bar_snapshot(sample_settings) },
+      change: ->(key : String, direction : Int32) { changes << {key, direction}; nil })
+    usecase.act(Dashboard::View::ACTION_OPEN_SETTINGS)
+    usecase.act(Dashboard::View::ACTION_CLOSE_SETTINGS)
+
+    usecase.page.status?.should be_true
+    changes.should be_empty
+  end
+end
+
+describe Frame::DashboardDraft do
+  before_each { Runtime::I18n.locale = "ja" }
+
+  it "押した値は下書きへ入るだけで、保存を押すまで渡さない" do
+    current = Frame::Config.new
+    saved = [] of {Frame::Config, Array(String)}
+    draft = Frame::DashboardDraft.new(-> { current }, settings_translate,
+      ->(updated : Frame::Config, keys : Array(String)) { saved << {updated, keys}; current = updated; nil.as(String?) })
+
+    draft.bar.dirty.should be_false
+    draft.press("battery.low_percent", 1)
+    draft.press("relay.advertise", 0)
+    saved.should be_empty
+    current.battery.low_percent.should eq 20
+    draft.bar.dirty.should be_true
+    draft.tabs.flat_map(&.settings).find! { |setting| setting.key == "battery.low_percent" }.value.should eq "25%"
+
+    draft.press(Dashboard::SETTINGS_SAVE, 0)
+    saved.size.should eq 1
+    saved[0][0].battery.low_percent.should eq 25
+    saved[0][1].should eq ["battery.low_percent", "relay.advertise"]
+    draft.bar.dirty.should be_false
+    draft.bar.message.should eq Runtime::I18n.t("settings.dialog.saved_body")
+  end
+
+  it "取り消すと、いまの設定へ戻る" do
+    current = Frame::Config.new
+    draft = Frame::DashboardDraft.new(-> { current }, settings_translate,
+      ->(_updated : Frame::Config, _keys : Array(String)) { nil.as(String?) })
+    draft.press("battery.enabled", 0)
+    draft.press(Dashboard::SETTINGS_DISCARD, 0)
+
+    draft.bar.dirty.should be_false
+    draft.tabs.flat_map(&.settings).find! { |setting| setting.key == "battery.enabled" }.on.should be_true
+  end
+
+  it "保存できなかったら、理由を出して下書きを残す" do
+    current = Frame::Config.new
+    draft = Frame::DashboardDraft.new(-> { current }, settings_translate,
+      ->(_updated : Frame::Config, _keys : Array(String)) { "書けません".as(String?) })
+    draft.press("battery.enabled", 0)
+    draft.press(Dashboard::SETTINGS_SAVE, 0)
+
+    draft.bar.message.should eq "書けません"
+    draft.bar.dirty.should be_true
+  end
+
+  it "残量は、キーボードで打った値を範囲の中へ寄せて入れる。数でない入力は知らせる" do
+    current = Frame::Config.new
+    draft = Frame::DashboardDraft.new(-> { current }, settings_translate,
+      ->(_updated : Frame::Config, _keys : Array(String)) { nil.as(String?) })
+    find = ->(key : String) { draft.tabs.flat_map(&.settings).find! { |setting| setting.key == key } }
+
+    find.call("battery.low_percent").edit.should eq "20"
+    draft.input("battery.low_percent", " 33% ")
+    find.call("battery.low_percent").value.should eq "33%"
+    draft.input("battery.critical_percent", "90")
+    find.call("battery.critical_percent").value.should eq "32%"
+
+    draft.input("battery.low_percent", "たくさん")
+    find.call("battery.low_percent").value.should eq "33%"
+    draft.bar.message.should contain "たくさん"
+  end
+
+  it "編集していない間は、外で変わった設定を映す" do
+    current = Frame::Config.new
+    draft = Frame::DashboardDraft.new(-> { current }, settings_translate,
+      ->(_updated : Frame::Config, _keys : Array(String)) { nil.as(String?) })
+    draft.tabs
+
+    changed = Frame::Config.new
+    changed.battery.low_percent = 40
+    current = changed
+    draft.tabs.flat_map(&.settings).find! { |setting| setting.key == "battery.low_percent" }.value.should eq "40%"
   end
 end

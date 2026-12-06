@@ -12,14 +12,14 @@
 #   crystal run scripts/preview_dashboard.cr -- [出力先のディレクトリ]
 #
 # 出力先を省くと tmp/dashboard-preview に書く。ファイル名は <言語>-<版>-<場面>.png である。
-# 設定のページは、場面の名前を settings-<タブの名前> にして書く。
+# 設定のページは、場面の名前を settings-<タブの名前> にして書く。1 画面に収まらないタブは、2 枚目から -<何枚目か> を付ける。
 # タブのアイコンは icon.png に書く。
 require "file_utils"
 require "../src/runtime/i18n"
 require "../src/dashboard/frame_presenter"
 require "../src/dashboard/icon"
 require "../src/dashboard/pc_presenter"
-require "../src/config/models"
+require "../src/config/usecase"
 require "../src/dashboard/pc_settings"
 require "../src/frame/dashboard_settings"
 require "../src/dashboard/view"
@@ -85,12 +85,35 @@ pc_scenes = {
     recent: Array.new(8) { |index| Dashboard::PcRecent.new(at - index.minutes, "Discord", "通知 #{index + 1}", false) }),
 }
 
-pc_runtime = Dashboard::PcRuntime.new(relaying: true, sleeping: false)
-# 設定画面が値を読む JSON。初期設定に、画面へ出す通知先と通知元のキーを足したものを使う。
-pc_tree = JSON.parse(Config::Root.default.to_json)
-pc_tree["sinks"].as_h["xsoverlay"].as_h["destination"] = JSON::Any.new("auto")
-pc_tree["sinks"].as_h["xsoverlay"].as_h["transport"] = JSON::Any.new("websocket")
-pc_tree["sources"].as_h["system_health"] = JSON.parse(%({"enabled": false, "polling_interval_s": 5}))
+# ファイルを持たない設定の置き場所。PC 版の設定画面は、設定の検証と保存を担うもの（Config::Usecase）から値を読む。
+class PreviewConfigRepository < Config::Repository
+  def path : String
+    "(preview)"
+  end
+
+  def exists? : Bool
+    false
+  end
+
+  def load : Config::Root
+    Config::Root.default
+  end
+
+  def save(root : Config::Root) : Nil
+  end
+
+  def file_exists?(path : String) : Bool
+    false
+  end
+
+  def png_file?(path : String) : Bool
+    false
+  end
+
+  def modified_at : Time?
+    nil
+  end
+end
 
 translate = ->(key : String, vars : Hash(String, String)) { Runtime::I18n.t(key, vars) }
 view = Dashboard::View.new(translate)
@@ -107,8 +130,35 @@ Runtime::I18n::LOCALES.each_key do |code|
   Runtime::I18n.locale = code
   frame_presenter = Dashboard::FramePresenter.new(translate)
   pc_presenter = Dashboard::PcPresenter.new(translate)
-  frame_settings = Frame::DashboardSettings.tabs(Frame::Config.new, translate)
-  pc_settings = Dashboard::PcSettings.tabs(pc_tree, pc_runtime, translate)
+  frame_draft = Frame::DashboardDraft.new(
+    -> { Frame::Config.new }, translate, ->(_config : Frame::Config, _keys : Array(String)) { nil.as(String?) })
+  frame_settings = frame_draft.tabs
+  frame_bar = frame_draft.bar
+  # PC 版は、ルールを 1 件足し、ホスト名を打った状態を描く。ルールの行と、保存していない変更があるときの帯を確かめる。
+  pc_hooks = Dashboard::PcSettings::Hooks.new
+  pc_hooks.observed_apps = -> { {"Discord" => "Discord", "VRChat" => "VRChat"} }
+  pc_hooks.update_action = -> { {Runtime::I18n.t("settings.about.update_download"), false} }
+  %w[access_status steamvr_status oyasumivr_status system_health_status].each do |name|
+    status = -> { Runtime::I18n.t("status.unknown") }
+    case name
+    when "access_status"    then pc_hooks.access_status = status
+    when "steamvr_status"   then pc_hooks.steamvr_status = status
+    when "oyasumivr_status" then pc_hooks.oyasumivr_status = status
+    else                         pc_hooks.system_health_status = status
+    end
+  end
+  pc_hooks.update_status = -> { Runtime::I18n.t("settings.about.update_unchecked") }
+  pc_form = Dashboard::PcSettings.new(
+    Config::Usecase.new(PreviewConfigRepository.new), translate, "0.7.0-test1",
+    File.read(File.join(__DIR__, "..", "THIRD-PARTY-NOTICES.md")), pc_hooks)
+  pc_form.tabs
+  pc_form.press("rule.add", 0)
+  pc_form.tabs
+  pc_form.input("rule.match_app_id", "Discord")
+  pc_form.press("rule.icon", 0)
+  pc_form.input("sinks.xsoverlay.frame_host", "frame.local")
+  pc_settings = pc_form.tabs
+  pc_bar = pc_form.bar
   frame_scenes.each do |name, state|
     snapshot = frame_presenter.snapshot(state).copy_with(settings: frame_settings)
     write.call(snapshot, Dashboard::Page::Status, File.join(output, "#{code}-frame-#{name}.png"))
@@ -117,22 +167,21 @@ Runtime::I18n::LOCALES.each_key do |code|
     snapshot = pc_presenter.snapshot(state).copy_with(settings: pc_settings)
     write.call(snapshot, Dashboard::Page::Status, File.join(output, "#{code}-pc-#{name}.png"))
   end
-  # 設定のページ。状態のページの内容には依らないので、版とタブごとに 1 枚ずつ描く。
-  frame_snapshot = frame_presenter.snapshot(frame_scenes["connected"]).copy_with(settings: frame_settings)
-  frame_settings.each do |tab|
-    canvas = preview_canvas
-    view.render(canvas, frame_snapshot, Dashboard::Page::Settings, tab.key)
-    path = File.join(output, "#{code}-frame-settings-#{tab.key}.png")
-    abort "#{path} へ書けなかった" unless canvas.write_png(path)
-    puts path
-  end
-  pc_snapshot = pc_presenter.snapshot(pc_scenes["connected"]).copy_with(settings: pc_settings)
-  pc_settings.each do |tab|
-    canvas = preview_canvas
-    view.render(canvas, pc_snapshot, Dashboard::Page::Settings, tab.key)
-    path = File.join(output, "#{code}-pc-settings-#{tab.key}.png")
-    abort "#{path} へ書けなかった" unless canvas.write_png(path)
-    puts path
+  # 設定のページ。状態のページの内容には依らないので、版とタブごとに描く。
+  {
+    "frame" => frame_presenter.snapshot(frame_scenes["connected"]).copy_with(settings: frame_settings, settings_bar: frame_bar),
+    "pc"    => pc_presenter.snapshot(pc_scenes["connected"]).copy_with(settings: pc_settings, settings_bar: pc_bar),
+  }.each do |edition, snapshot|
+    snapshot.settings.each do |tab|
+      view.sheet_count(preview_canvas, snapshot, tab.key).times do |sheet|
+        canvas = preview_canvas
+        view.render(canvas, snapshot, Dashboard::Page::Settings, tab.key, sheet)
+        suffix = sheet.zero? ? "" : "-#{sheet + 1}"
+        path = File.join(output, "#{code}-#{edition}-settings-#{tab.key}#{suffix}.png")
+        abort "#{path} へ書けなかった" unless canvas.write_png(path)
+        puts path
+      end
+    end
   end
 end
 
