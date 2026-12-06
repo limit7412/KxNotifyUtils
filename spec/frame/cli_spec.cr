@@ -1,5 +1,6 @@
 require "../spec_helper"
 require "../../src/frame/cli"
+require "../../src/runtime/i18n"
 
 describe Frame::CLI do
   it "引数を取らないコマンドを読む" do

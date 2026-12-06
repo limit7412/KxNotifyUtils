@@ -40,14 +40,17 @@ describe Frame::Config do
     end
   end
 
-  it "トークンを含むので、持ち主だけが読める権限で書く" do
-    with_directory do |directory|
-      path = File.join(directory, "frame.json")
-      Frame::Config.new.save(path)
+  # Frame 版は Linux でしか動かない。POSIX の権限とパスの決まりに拠る確認は、Windows の CI では行わない。
+  {% unless flag?(:windows) %}
+    it "トークンを含むので、持ち主だけが読める権限で書く" do
+      with_directory do |directory|
+        path = File.join(directory, "frame.json")
+        Frame::Config.new.save(path)
 
-      (File.info(path).permissions.value & 0o077).should eq 0
+        (File.info(path).permissions.value & 0o077).should eq 0
+      end
     end
-  end
+  {% end %}
 
   it "書かれていない項目は既定値になる" do
     with_directory do |directory|
@@ -81,19 +84,22 @@ describe Frame::Config do
   end
 end
 
-describe Frame::Paths do
-  it "XDG の環境変数に従う" do
-    env = {"HOME" => "/home/deck", "XDG_CONFIG_HOME" => "/data/config", "XDG_STATE_HOME" => "/data/state"}
+# Frame 版は Linux でしか動かない。POSIX の権限とパスの決まりに拠る確認は、Windows の CI では行わない。
+{% unless flag?(:windows) %}
+  describe Frame::Paths do
+    it "XDG の環境変数に従う" do
+      env = {"HOME" => "/home/deck", "XDG_CONFIG_HOME" => "/data/config", "XDG_STATE_HOME" => "/data/state"}
 
-    Frame::Paths.config_path(env).should eq "/data/config/KxNotifyUtils/frame.json"
-    Frame::Paths.log_directory(env).should eq "/data/state/KxNotifyUtils/logs"
-    Frame::Paths.systemd_directory(env).should eq "/data/config/systemd/user"
+      Frame::Paths.config_path(env).should eq "/data/config/KxNotifyUtils/frame.json"
+      Frame::Paths.log_directory(env).should eq "/data/state/KxNotifyUtils/logs"
+      Frame::Paths.systemd_directory(env).should eq "/data/config/systemd/user"
+    end
+
+    it "環境変数が無いか相対パスなら、ホームの下の既定値を使う" do
+      env = {"HOME" => "/home/deck", "XDG_CONFIG_HOME" => "relative", "XDG_STATE_HOME" => ""}
+
+      Frame::Paths.config_path(env).should eq "/home/deck/.config/KxNotifyUtils/frame.json"
+      Frame::Paths.state_directory(env).should eq "/home/deck/.local/state/KxNotifyUtils"
+    end
   end
-
-  it "環境変数が無いか相対パスなら、ホームの下の既定値を使う" do
-    env = {"HOME" => "/home/deck", "XDG_CONFIG_HOME" => "relative", "XDG_STATE_HOME" => ""}
-
-    Frame::Paths.config_path(env).should eq "/home/deck/.config/KxNotifyUtils/frame.json"
-    Frame::Paths.state_directory(env).should eq "/home/deck/.local/state/KxNotifyUtils"
-  end
-end
+{% end %}

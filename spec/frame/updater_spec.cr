@@ -44,17 +44,20 @@ private def with_executable(&)
 end
 
 describe Frame::Updater do
-  it "新しい版があれば実行ファイルを置き換え、実行できる権限を付ける" do
-    with_executable do |executable, staged|
-      updater = Frame::Updater.new(StubRepository.new([release("1.1.0")]), "1.0.0", executable, staged)
+  # Frame 版は Linux でしか動かない。POSIX の権限とパスの決まりに拠る確認は、Windows の CI では行わない。
+  {% unless flag?(:windows) %}
+    it "新しい版があれば実行ファイルを置き換え、実行できる権限を付ける" do
+      with_executable do |executable, staged|
+        updater = Frame::Updater.new(StubRepository.new([release("1.1.0")]), "1.0.0", executable, staged)
 
-      updater.run("stable").should eq Frame::Updater::Result::Updated
-      updater.updated_tag.should eq "1.1.0"
-      File.read(executable).should eq "new binary"
-      File.exists?(staged).should be_false
-      (File.info(executable).permissions.value & 0o111).should eq 0o111
+        updater.run("stable").should eq Frame::Updater::Result::Updated
+        updater.updated_tag.should eq "1.1.0"
+        File.read(executable).should eq "new binary"
+        File.exists?(staged).should be_false
+        (File.info(executable).permissions.value & 0o111).should eq 0o111
+      end
     end
-  end
+  {% end %}
 
   it "実行中の版が最新なら何もしない" do
     with_executable do |executable, staged|
