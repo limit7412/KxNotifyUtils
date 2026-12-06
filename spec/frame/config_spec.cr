@@ -20,6 +20,7 @@ describe Frame::Config do
       config.relay.enabled.should be_true
       config.relay.port.should eq FrameRelay::DEFAULT_PORT
       config.relay.token.should eq ""
+      config.relay.title_prefix.should eq "PC: "
       config.xsoverlay.websocket_port.should eq 42070
       config.update.auto_update.should be_true
       config.update.channel.should eq "stable"
@@ -177,10 +178,11 @@ describe Frame::Config do
   it "誤りのある設定では、既定値で動かさずに例外を投げる" do
     with_directory do |directory|
       path = File.join(directory, "frame.json")
-      File.write(path, %({"relay": {"port": 0, "token": "short"}, "update": {"channel": "nightly"}}))
+      prefix = "印" * (FrameRelay::MAX_TITLE_PREFIX + 1)
+      File.write(path, %({"relay": {"port": 0, "token": "short", "title_prefix": "#{prefix}"}, "update": {"channel": "nightly"}}))
 
       error = expect_raises(Frame::Config::InvalidError) { Frame::Config.load(path) }
-      error.errors.size.should eq 3
+      error.errors.size.should eq 4
     end
   end
 

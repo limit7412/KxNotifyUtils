@@ -20,6 +20,9 @@ module FrameRelay
     # XSOverlay へ渡せたメッセージを受け取る。Frame 版のダッシュボードが直近の通知を出すために使う。
     property on_forwarded : String -> Nil = ->(_text : String) { }
 
+    # PC から来た通知の件名の頭へ足す印。空なら足さない。動いている間に差し替えてよい。
+    property title_prefix : String = ""
+
     def initialize(
       @upstream : XSOverlay::WebsocketRepository,
       @token : String,
@@ -88,7 +91,8 @@ module FrameRelay
       end
 
       # 渡せなかったら接続を切る。PC 版が切断を見て、別の経路へ切り替えられるようにする。
-      if @upstream.send_raw(text)
+      # 直近の通知へは、印を足す前のものを渡す。ダッシュボードは PC から来たことを別に表している。
+      if @upstream.send_raw(Filter.with_title_prefix(text, @title_prefix))
         @on_forwarded.call(text)
       else
         close(socket)

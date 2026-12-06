@@ -550,6 +550,7 @@ describe Frame::DashboardSettings do
     form.tabs
     form.press("battery.low_percent", 1)
     form.press("relay.advertise", 0)
+    form.input("relay.title_prefix", "[PC] ")
     saved.should be_empty
     current.battery.low_percent.should eq 20
     form.bar.dirty.should be_true
@@ -559,6 +560,8 @@ describe Frame::DashboardSettings do
     saved.size.should eq 1
     saved[0].battery.low_percent.should eq 25
     saved[0].relay.advertise.should be_false
+    # 末尾の空白は件名との区切りなので、削らない。
+    saved[0].relay.title_prefix.should eq "[PC] "
     form.bar.dirty.should be_false
     form.bar.message.should eq Runtime::I18n.t("settings.dialog.saved_body")
   end
