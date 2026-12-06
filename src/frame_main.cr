@@ -110,7 +110,7 @@ module KxNotifyUtilsFrame
             battery: reading.try { |value| Dashboard::BatteryStatus.new(value.percent, value.charging) },
             suppressing: parts.sources.try(&.suppressing?) || false,
             recent: recent.entries.dup,
-          )).copy_with(settings: Frame::DashboardSettings.list(parts.config, translate))
+          )).copy_with(settings: Frame::DashboardSettings.tabs(parts.config, translate))
         end,
         ->(key : String, direction : Int32) { changes << {key, direction}; nil },
       )
