@@ -77,12 +77,35 @@ describe Frame::Updater do
     end
   end
 
-  it "置き換えに使える添付が無ければ置き換えない" do
+  it "添付が無い版しか無ければ、最新として扱い置き換えない" do
     with_executable do |executable, staged|
       updater = Frame::Updater.new(StubRepository.new([release("1.1.0", asset: false)]), "1.0.0", executable, staged)
 
-      updater.run("stable").should eq Frame::Updater::Result::Unavailable
+      updater.run("stable").should eq Frame::Updater::Result::UpToDate
       File.read(executable).should eq "old binary"
+    end
+  end
+
+  it "最新の版に添付が無ければ、添付のある版のうち最も新しいものへ置き換える" do
+    with_executable do |executable, staged|
+      repository = StubRepository.new([release("1.1.0"), release("1.2.0", asset: false)])
+      updater = Frame::Updater.new(repository, "1.0.0", executable, staged)
+
+      updater.run("stable").should eq Frame::Updater::Result::Updated
+      updater.updated_tag.should eq "1.1.0"
+    end
+  end
+
+  it "別のプロセスが更新している間は何もしない" do
+    with_executable do |executable, staged|
+      lock_path = "#{staged}.lock"
+      File.open(lock_path, "a") do |lock|
+        lock.flock_exclusive(blocking: false)
+        updater = Frame::Updater.new(StubRepository.new([release("1.1.0")]), "1.0.0", executable, staged, lock_path)
+
+        updater.run("stable").should eq Frame::Updater::Result::Busy
+        File.read(executable).should eq "old binary"
+      end
     end
   end
 

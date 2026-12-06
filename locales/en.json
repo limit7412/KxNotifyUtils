@@ -352,5 +352,6 @@
   "frame.update.updated": "Updated to {version}.",
   "frame.update.up_to_date": "Already up to date ({version}).",
   "frame.update.unavailable": "Could not check for a newer version. Locally built versions are not updated.",
+  "frame.update.busy": "Another update is in progress; nothing was done.",
   "frame.update.failed": "The update failed. Check the log."
 }

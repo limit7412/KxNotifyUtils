@@ -352,5 +352,6 @@
   "frame.update.updated": "{version} へ更新しました。",
   "frame.update.up_to_date": "最新の版です（{version}）。",
   "frame.update.unavailable": "新しい版を確かめられませんでした。手元でビルドした版は更新の対象になりません。",
+  "frame.update.busy": "別の更新が進んでいるため、何もしませんでした。",
   "frame.update.failed": "更新に失敗しました。ログを確認してください。"
 }

@@ -60,6 +60,16 @@ describe XSOverlay::RelayRepository do
       repository.endpoint.should eq "ws://my-frame.local:42071/?client=KxNotifyUtils&token=#{TOKEN}"
     end
 
+    it "見つけた中継につながらなければ、次は設定のホストを試し、その次は探し直す" do
+      locator = FixedLocator.new(FrameRelay::Location.new("192.168.1.8", 42099))
+      repository = XSOverlay::RelayRepository.new(relay_settings("my-frame.local", 42071), locator, "1.0.0")
+
+      repository.endpoint.should start_with "ws://192.168.1.8:42099/"
+      repository.endpoint.should start_with "ws://my-frame.local:42071/"
+      repository.endpoint.should start_with "ws://192.168.1.8:42099/"
+      locator.calls.should eq 2
+    end
+
     it "IPv6 のアドレスは角括弧で囲む" do
       locator = FixedLocator.new(FrameRelay::Location.new("fe80::1", 42071))
       repository = XSOverlay::RelayRepository.new(relay_settings, locator, "1.0.0")
@@ -102,6 +112,41 @@ describe XSOverlay::RelayRepository do
     server.try(&.stop)
     upstream.try(&.stop)
     xsoverlay.try(&.close)
+  end
+
+  it "中継の上限を超える通知は、アイコンを省いて送る" do
+    received = Channel(String).new(4)
+    handler = HTTP::WebSocketHandler.new do |socket, _context|
+      socket.send(FrameRelay::Hello.new("1.0.0").to_envelope)
+      socket.on_message { |text| received.send(text) }
+    end
+    server = HTTP::Server.new([handler])
+    port = server.bind_tcp("127.0.0.1", 0).port
+    spawn { server.listen }
+
+    locator = FixedLocator.new(FrameRelay::Location.new("127.0.0.1", port))
+    repository = XSOverlay::RelayRepository.new(relay_settings, locator, "1.0.0")
+    repository.start
+    relay_wait_until { repository.connected? }.should be_true
+
+    message = Notify::Message.new(
+      title: "件名",
+      body: "本文",
+      icon: Notify::Icon.base64("A" * (FrameRelay::MAX_MESSAGE_BYTES + 1)),
+      timeout: 6.5,
+      sound: "default",
+      volume: 0.7,
+      source_app: "KxNotifyUtils",
+    )
+    repository.send_message(message).should be_true
+    text = received.receive
+    FrameRelay::Filter.allowed?(text).should be_true
+    notification = JSON.parse(JSON.parse(text)["jsonData"].as_s)
+    notification["content"].as_s.should eq "本文"
+    notification["useBase64Icon"].as_bool.should be_false
+  ensure
+    repository.try(&.stop)
+    server.try(&.close)
   end
 
   it "中継の版が違えば知らせ、同じなら知らせない" do

@@ -465,7 +465,7 @@ Frame の XSOverlay は WebSocket を Frame 自身からしか受け付けず、
 `transport` と `websocket_port` は PC の XSOverlay にだけ使う。Frame へ送る経路は `transport` の値にかかわらず上の規則で決まる。
 
 Frame 版の場所は mDNS で探す。Frame 版が LAN に名乗っているサービス（`_kxnotifyutils._tcp.local`）を問い合わせ、応答した相手の IP アドレスとポートへ接続する。
-見つからなかったときは `frame_host` と `frame_relay_port` へ接続する。
+見つからなかったとき、または見つけた相手に接続できなかったときは `frame_host` と `frame_relay_port` へ接続する。
 `frame_token` が空の間は、探すことも接続することもしない。
 
 `frame_token` は Frame 版の `kx-notify-utils token` が表示する値で、英数字と `_` と `-` の 16〜128 文字である。

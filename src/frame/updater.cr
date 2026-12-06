@@ -25,6 +25,8 @@ module Frame
       Unavailable
       # 取得か置き換えに失敗した。
       Failed
+      # 別のプロセスが更新している。
+      Busy
     end
 
     def initialize(
@@ -32,14 +34,38 @@ module Frame
       @running_version : String,
       @executable_path : String,
       @staged_path : String,
+      lock_path : String? = nil,
     )
+      @lock_path = lock_path || "#{@staged_path}.lock"
     end
 
     # 置き換えた版のタグ。置き換えていなければ nil である。
     getter updated_tag : String? = nil
 
+    # 更新は 1 度に 1 つのプロセスだけが行う。
+    #
+    # タイマーの自動更新と、利用者が実行した update が重なることがある。
+    # 取得先のファイルは 1 つなので、重なると片方が書いている途中のファイルをもう片方が切り詰める。
+    # digest は受け取ったデータに対して確かめるため、この壊れ方は見つけられない。
+    # ロックは OS がプロセスの終了で外す。途中で落ちても次の更新を妨げない。
     def run(channel : String) : Result
-      check = ::Update::Usecase.new(@repository).check(@running_version, channel)
+      Dir.mkdir_p(File.dirname(@lock_path))
+      File.open(@lock_path, "a") do |lock|
+        begin
+          lock.flock_exclusive(blocking: false)
+        rescue IO::Error
+          Log.info { "別のプロセスが更新しているため、何もしない" }
+          return Result::Busy
+        end
+        replace(channel)
+      end
+    rescue exception : File::Error
+      Log.error(exception: exception) { "更新のロックを取れなかった" }
+      Result::Failed
+    end
+
+    private def replace(channel : String) : Result
+      check = ::Update::Usecase.new(@repository, require_asset: true).check(@running_version, channel)
       return Result::UpToDate if check.outcome.up_to_date?
 
       release = check.release

@@ -78,6 +78,26 @@ module XSOverlay
         source_app: message.source_app,
       )
     end
+
+    # base64 のアイコンを既定のアイコンへ差し替えた写し。
+    # Frame の中継が受ける大きさを超える通知から、アイコンだけを落とすために使う。
+    def without_base64_icon : NotificationObject
+      return self unless @use_base64_icon
+
+      NotificationObject.new(
+        title: @title,
+        content: @content,
+        timeout: @timeout,
+        height: @height,
+        opacity: @opacity,
+        volume: @volume,
+        audio_path: @audio_path,
+        use_base64_icon: false,
+        icon: LegacyNotificationObject::FALLBACK_ICON,
+        source_app: @source_app,
+        type: @type,
+      )
+    end
   end
 
   # レガシーの UDP API へ送る通知オブジェクト。

@@ -211,7 +211,8 @@ module KxNotifyUtilsFrame
 
       repository = ::Update::GitHubRepository.new("KxNotifyUtils/#{VERSION}", ::Update::FRAME_ASSET_NAME)
       updater = Frame::Updater.new(
-        repository, VERSION, Frame::Paths.executable_path, Frame::Paths.staged_executable_path)
+        repository, VERSION, Frame::Paths.executable_path, Frame::Paths.staged_executable_path,
+        File.join(Frame::Paths.state_directory, "update.lock"))
       result = updater.run(config.update.channel)
       case result
       in .updated?
@@ -226,6 +227,9 @@ module KxNotifyUtilsFrame
         puts t("frame.update.unavailable")
         # タイマーから起きたときは失敗にしない。回線が無いだけで、ユニットが失敗の状態で残る。
         auto ? 0 : 1
+      in .busy?
+        puts t("frame.update.busy")
+        0
       in .failed?
         STDERR.puts t("frame.update.failed")
         1
