@@ -490,6 +490,16 @@ module Config
       Root.from_json(to_json)
     end
 
+    # 通知先 1 つの設定のうち、渡したキーだけを差し替えた新しいスナップショットを返す。
+    # 通知先のセクションが無ければ、渡したキーだけのセクションを作る。
+    def with_sink_values(id : String, values : Hash(String, JSON::Any)) : Root
+      copy = dup_snapshot
+      section = copy.sinks[id]?.try(&.as_h?).try(&.dup) || {} of String => JSON::Any
+      values.each { |key, value| section[key] = value }
+      copy.sinks[id] = JSON::Any.new(section)
+      copy
+    end
+
     # 知らせ済みの版の記録だけを差し替えた新しいスナップショットを返す。
     def with_update_notified(tag : String) : Root
       copy = dup_snapshot
