@@ -188,7 +188,7 @@ uing の postinstall が libui-ng の静的ライブラリを GitHub から取�
 - Frame 版の自動更新で実行ファイルが置き換わり、常駐が新しい版で起動し直すこと
 - トレイメニューの「Steam Frame にインストール…」から Frame 版が入ること。確かめていないのは次の点である
   - Frame の Devkit のサービスが `/login-name` と `/register` に sdev の実装どおり応えること
-  - `ssh-keygen.exe` と `ssh.exe` を、コンソールのウィンドウを出さずに起動でき、出力を読めること（`HiddenProcessRunner` は Windows でしか動かず、型検査しかしていない）
+  - `ssh-keygen.exe` と `ssh.exe` を起動したときに、コンソールのウィンドウが出ないこと（起動と出力の読み取りは Windows の CI の spec で確かめている）
   - ssh から入ったセッションで `systemctl --user` が通ること
 - SteamVR の起動で自動起動し、終了で一緒に終了すること
 - **SteamVR を起動していない状態で手動起動したとき、SteamVR が起動しないこと**（issue #12）
