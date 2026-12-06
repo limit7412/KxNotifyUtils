@@ -78,7 +78,7 @@ describe Dashboard::PcSettings do
       "defaults.opacity", "defaults.volume", "defaults.sound",
     ]
     tabs["steamvr"].map(&.key).reject(&.empty?).should eq ["steamvr.register", "steamvr.unregister", "dashboard.enabled"]
-    tabs["about"].map(&.key).reject(&.empty?).should eq ["open.repository", "update.open", "update.action"]
+    tabs["about"].map(&.key).reject(&.empty?).should eq ["open.repository", "update.check", "update.open", "update.action"]
     tabs["about"].map(&.label).should contain "LICENSE TEXT"
   end
 
@@ -388,6 +388,7 @@ describe Dashboard::PcSettings do
     hooks.on_open_url = ->(url : String) { calls << url; nil }
     hooks.on_toggle_pause = -> { calls << "pause"; relaying = !relaying; nil }
     hooks.on_toggle_sleep = -> { calls << "sleep"; nil }
+    hooks.on_update_check = -> { calls << "check"; nil }
     hooks.on_update_action = -> { calls << "update"; nil }
     form, _, _ = pc_form(hooks: hooks)
 
@@ -401,6 +402,7 @@ describe Dashboard::PcSettings do
     press(form, "open.notification_settings")
     press(form, "open.frame_install")
     press(form, "open.repository")
+    press(form, "update.check")
     press(form, "update.open")
     press(form, "runtime.relaying")
     row(form, "runtime.relaying").on.should be_false
@@ -408,7 +410,7 @@ describe Dashboard::PcSettings do
     press(form, "update.action")
     calls.should eq [
       "register", "notification", "frame", Dashboard::PcSettings::REPOSITORY_URL,
-      "https://example.invalid/release", "pause", "sleep", "update",
+      "check", "https://example.invalid/release", "pause", "sleep", "update",
     ]
     form.tabs
     form.bar.dirty.should be_false

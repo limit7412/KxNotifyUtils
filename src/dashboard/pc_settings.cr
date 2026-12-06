@@ -62,6 +62,7 @@ module Dashboard
       property on_steamvr_register : Proc(Nil) = -> { }
       property on_steamvr_unregister : Proc(Nil) = -> { }
       property on_open_notification_settings : Proc(Nil) = -> { }
+      property on_update_check : Proc(Nil) = -> { }
       property on_update_action : Proc(Nil) = -> { }
       property on_open_frame_install : Proc(Nil) = -> { }
       property on_open_url : Proc(String, Nil) = ->(_url : String) { }
@@ -412,6 +413,8 @@ module Dashboard
       end
 
       note(@hooks.update_status.call)
+      # トレイメニューの「更新を確認」と同じ確認を行う。結果は上の行に出る。
+      button("update.check", t("tray.menu.check_update")) { @hooks.on_update_check.call }
       url = @hooks.update_url.call
       button("update.open", t("settings.about.update_open"), enabled: !url.nil?) do
         @hooks.update_url.call.try { |target| @hooks.on_open_url.call(target) }

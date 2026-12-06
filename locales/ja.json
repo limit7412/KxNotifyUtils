@@ -281,6 +281,7 @@
   "settings.about.update_open": "リリースページを開く",
   "settings.about.update_latest": "実行中のバージョンが最新",
   "settings.about.update_unchecked": "更新は未確認",
+  "settings.about.update_checking": "更新を確認しています…",
   "settings.about.update_disabled": "更新の確認は無効",
   "notify.update_failed.title": "更新を確認できませんでした",
   "notify.update_failed.body": "GitHub からリリース一覧を取得できませんでした。ネットワークの状態を確認してください",
