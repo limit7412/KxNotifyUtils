@@ -81,7 +81,8 @@ src/
     cairo.cr                         libcairo を dlopen して描く Canvas 実装
     view.cr                          状態から画面を描く
     openvr_ffi.cr                    libopenvr_api.so の FnTable の宣言（IVRSystem、IVROverlay）
-    overlay_repository.cr            タブを SteamVR へ出す手段の抽象と、dlopen による実装
+    overlay_repository.cr            タブを SteamVR へ出す手段の抽象
+    openvr_overlay.cr                libopenvr_api.so を dlopen して呼ぶ実装
     usecase.cr                       つなぎ直し、タブの作成、状態が変わったときの描き直し
   frame/                           Frame 版の実行環境
     paths.cr                         設定、ログ、ユニットの置き場所（XDG）

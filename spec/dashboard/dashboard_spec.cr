@@ -261,8 +261,10 @@ describe Dashboard::Usecase do
   end
 end
 
-# libopenvr_api.so は Linux でしか読まない。
+# libopenvr_api.so は Linux でしか読まない。Windows では dlopen が無く、ファイルごと読み込まない。
 {% unless flag?(:windows) %}
+  require "../../src/dashboard/openvr_overlay"
+
   describe Dashboard::OpenVROverlay do
     it "指定があればその場所だけを見る" do
       Dashboard::OpenVROverlay.library_candidates("/custom/libopenvr_api.so", {"HOME" => "/nonexistent"}).should eq(
