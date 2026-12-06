@@ -1530,6 +1530,8 @@ module KxNotifyUtils
       errors = @config.save(yield @config.current)
       if errors.empty?
         Log.info { "ダッシュボードから設定を変更した" }
+        # 設定ウィンドウを開いていれば、変わった内容を映す。編集の途中なら、変更があったことだけを知らせる。
+        @settings_window.try(&.notify_external_change)
       else
         Log.warn { "ダッシュボードからの設定の変更が検証を通らなかった: #{errors.join(" / ")}" }
       end
