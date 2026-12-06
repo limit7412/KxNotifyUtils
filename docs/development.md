@@ -203,6 +203,13 @@ uing の postinstall が libui-ng の静的ライブラリを GitHub から取�
 - Frame 版のバッテリーの通知が出ること。Frame の `/sys/class/power_supply` に、type が Battery で scope が Device でない項目があることを確かめていない
 - Frame 版のダッシュボードのタブが SteamVR に出て、状態が変わると描き直されること。`/opt/steamvr/bin/linuxarm64/libopenvr_api.so` の場所と IVROverlay_028 は KxFrameControllerManager が実機で使っている値である
 - PC 版を中継につないでいる間、Frame 版が障害検知の通知を出さず、切ると出すこと
+- Frame 版がデスクトップの通知を読めること。手元では dbus-daemon を立て、通知を受け取るサービスを務める場合と、バスの監視で読む場合の両方で、通知が XSOverlay の形で送られるところまでを確かめた。確かめていないのは次の点である
+  - Frame の常駐（systemd のユーザーユニット）からセッションバスへつながること。`DBUS_SESSION_BUS_ADDRESS` が渡らなければ `$XDG_RUNTIME_DIR/bus` を使う
+  - SteamOS のバス（dbus-broker）が `BecomeMonitor` を受け付けること。手元で試したのは dbus-daemon である
+  - ゲームモードに通知を受け取るサービスが無く、Frame 版が名前を持てること
+  - デスクトップモードへ切り替えたとき、Plasma が名前を取って Frame 版が監視へ移り、Plasma の通知の表示が変わらないこと。Plasma が名前を置き換えで取りに来ない場合、Frame 版が名前を持ち続け、デスクトップの通知の表示が出なくなる。そのときは `desktop.serve` を `false` にする
+  - Frame で使うアプリ（ブラウザ、Discord のクライアントなど）が、通知をこの経路で送ること。Flatpak のアプリはポータルを経由し、ポータルの実装が無ければ通知を送らない
+- Frame 版のフィルタ、アプリ別ルール、睡眠時の停止、一時停止が、ダッシュボードから変えたとおりに働くこと（中継の処理は Windows 版と共通で、spec がある）
 - PC 版のダッシュボードのタブが SteamVR に出て、状態が変わると描き直されること。確かめていないのは次の点である
   - `VRApplication_Background` で初期化したまま `CreateDashboardOverlay` が通ること（Frame 版は同じ種別で作っている）
   - SteamVR の終了に合わせて終了するとき、タブが残らないこと

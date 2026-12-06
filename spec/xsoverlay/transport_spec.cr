@@ -104,6 +104,35 @@ describe XSOverlay::WebsocketRepository do
     repository.try(&.stop)
     server.try(&.close)
   end
+
+  it "再接続を待つ間に止めて始め直しても、接続は 1 本だけである" do
+    connected = Atomic(Int32).new(0)
+    handler = HTTP::WebSocketHandler.new { |_socket, _context| connected.add(1) }
+    server = HTTP::Server.new([handler])
+    address = server.bind_unused_port
+    spawn { server.listen }
+
+    # まず、開いていないポートへ向けて始め、再接続の待ちに入らせる。
+    closed = TCPServer.new("127.0.0.1", 0)
+    closed_port = closed.local_address.port
+    closed.close
+    repository = XSOverlay::WebsocketRepository.new(settings(websocket_port: closed_port, host: "127.0.0.1"))
+    repository.start
+    sleep 100.milliseconds
+
+    repository.stop
+    repository.settings = settings(websocket_port: address.port, host: "127.0.0.1")
+    repository.start
+    wait_until { repository.connected? }.should be_true
+
+    # 古いファイバが残っていれば、待ちが明けたところで 2 本目をつなぐ。
+    sleep XSOverlay::WebsocketRepository::BACKOFF_MIN + 300.milliseconds
+    connected.get.should eq 1
+    repository.connected?.should be_true
+  ensure
+    repository.try(&.stop)
+    server.try(&.close)
+  end
 end
 
 describe XSOverlay::UdpRepository do

@@ -14,19 +14,25 @@ require "./dashboard/usecase"
 require "./frame_relay/discovery"
 require "./frame_relay/models"
 require "./frame_relay/server"
-require "./frame_sources/runner"
+require "./desktop_notification/repository"
+require "./desktop_notification/usecase"
+require "./frame_sources/sources"
+require "./notify/usecase"
 require "./runtime/i18n"
+require "./runtime/icon_repository"
 require "./runtime/logging"
 require "./service_status/repository"
+require "./service_status/usecase"
+require "./sleep/usecase"
 require "./update/repository"
 require "./xsoverlay/models"
 require "./xsoverlay/websocket_repository"
 
 # Frame 版の composition root。
 #
-# Steam Frame（aarch64 の SteamOS）の中で常駐し、PC 版から受けた通知を Frame の XSOverlay へ渡す。
-# Windows 版（main.cr）とは実行ファイルを分けてある。トレイも設定ウィンドウも Windows の通知の取得も
-# Frame には対応物が無く、共有するのは中継、XSOverlay への送信、更新の確認である。
+# Steam Frame（aarch64 の SteamOS）の中で常駐し、Frame の中で出た通知と、PC 版から受けた通知を Frame の XSOverlay へ渡す。
+# Windows 版（main.cr）とは実行ファイルを分けてある。トレイと設定ウィンドウ、WinRT のシムは Frame に対応物が無い。
+# 通知の流れ（フィルタ、アプリ別ルール、整形、履歴）、睡眠時の停止、XSOverlay への送信、更新の確認は Windows 版と同じものを使う。
 module KxNotifyUtilsFrame
   # リリースのワークフローが、タグから決めた値を KXNOTIFYUTILS_VERSION で渡す。
   # 手元のビルドでは渡らないため、リリース版と見分けが付く既定値を使う。
@@ -38,8 +44,10 @@ module KxNotifyUtilsFrame
     Runtime::I18n.t(key, vars)
   end
 
-  # 表示の言語を環境変数から決める。日本語でなければ英語にする。
-  def self.resolve_locale(env = ENV) : String
+  # 表示の言語を決める。設定が auto なら環境変数から決め、日本語でなければ英語にする。
+  def self.resolve_locale(env = ENV, language : String = "auto") : String
+    return language if language.in?("ja", "en")
+
     value = env["LC_ALL"]?.presence || env["LC_MESSAGES"]?.presence || env["LANG"]?.presence || ""
     value.downcase.starts_with?("ja") ? "ja" : "en"
   end
@@ -53,6 +61,10 @@ module KxNotifyUtilsFrame
   end
 
   # 常駐。
+  #
+  # 通知の流れは Windows 版と同じ中継（Notify::RelayUsecase）を通す。
+  # 通知元が返した通知を、フィルタ、アプリ別ルール、整形の順に処理して、Frame の中の XSOverlay へ送る。
+  # PC 版から届いた通知だけは別で、PC 版が整形を済ませているので、中継のサーバがそのまま XSOverlay へ渡す。
   class Resident
     def initialize
       @stop = Channel(Nil).new(1)
@@ -75,7 +87,7 @@ module KxNotifyUtilsFrame
 
       upstream = KxNotifyUtilsFrame.upstream(config)
       recent = Dashboard::Recent.new
-      # 中継と通知元は、ダッシュボードから設定を変えると作り直す。
+      # 中継のサーバと通知元は、ダッシュボードから設定を変えると作り直す。
       # 以下の Proc は parts を通して見るので、作り直したあとのものを見る。
       parts = Parts.new(config)
 
@@ -88,47 +100,60 @@ module KxNotifyUtilsFrame
         end
         parts.advertiser = build_advertiser(config)
       else
-        Log.warn { "中継が無効になっている（relay.enabled）。PC 版からの通知は受け付けない" }
+        Log.info { "PC 版からの中継は無効になっている（relay.enabled）。Frame 版の通知元だけで動く" }
       end
 
-      pc_connected = -> { parts.server.try(&.client_count.>(0)) || false }
-      parts.sources = build_sources(config, upstream, pc_connected, recent)
       translate = ->(key : String, vars : Hash(String, String)) { KxNotifyUtilsFrame.t(key, vars) }
+      pc_connected = -> { parts.server.try(&.client_count.>(0)) || false }
+      icons = Runtime::IconRepository.new
+      root = config.to_root
+      sleep_gate = Sleep::Usecase.new(root.sleep)
+      battery = FrameSources::BatterySource.new(
+        FrameSources::SysfsBatteryReader.new, translate,
+        config.battery.enabled, config.battery.low_percent, config.battery.critical_percent)
+      parts.desktop = build_desktop(config)
+      parts.status = build_status(config, pc_connected)
+      sources = [parts.desktop, battery, parts.status].compact.map(&.as(Notify::SourceRepository))
+      builders = [
+        DesktopNotification::MessageBuilder.new(icons),
+        FrameSources::BatteryMessageBuilder.new(icons),
+        ServiceStatus::MessageBuilder.new(icons),
+      ] of Notify::MessageBuilder
+      relay = Notify::RelayUsecase.new(sources, [upstream] of Notify::PostRepository, builders, root, sleep_gate)
+      core = Core.new(relay, sleep_gate, battery, icons)
+
       presenter = Dashboard::FramePresenter.new(translate)
       # ダッシュボードで押された操作。画面を描いている途中で作り直さないよう、溜めておいて拍の終わりに行う。
       events = [] of Proc(Nil)
-      # 設定画面で押した値は下書きへ入り、保存のボタンで書き出して反映する。
-      draft = Frame::DashboardDraft.new(
-        -> { parts.config },
-        translate,
-        ->(updated : Frame::Config, keys : Array(String)) { change_config(parts, updated, keys, upstream, pc_connected, recent) },
-      )
+      settings = build_settings(parts, core, translate, upstream, pc_connected, recent)
       dashboard = build_dashboard(
         config,
         -> do
-          reading = parts.sources.try(&.battery_reading)
           presenter.snapshot(Dashboard::FrameState.new(
             version: VERSION,
             xsoverlay_connected: upstream.connected?,
+            notifying: notifying(core),
             relay_enabled: !parts.server.nil?,
             relay_port: parts.config.relay.port,
             pc_clients: parts.server.try(&.client_count) || 0,
-            battery: reading.try { |value| Dashboard::BatteryStatus.new(value.percent, value.charging) },
-            suppressing: parts.sources.try(&.suppressing?) || false,
+            battery: battery.reading.try { |value| Dashboard::BatteryStatus.new(value.percent, value.charging) },
+            suppressing: parts.status.try(&.deferring?) || false,
             recent: recent.entries.dup,
-          )).copy_with(settings: draft.tabs, settings_bar: draft.bar)
+          )).copy_with(settings: settings.tabs, settings_bar: settings.bar)
         end,
-        ->(key : String, direction : Int32) { events << -> { draft.press(key, direction) }; nil },
-        ->(key : String, text : String) { events << -> { draft.input(key, text) }; nil },
+        ->(key : String, direction : Int32) { events << -> { settings.press(key, direction) }; nil },
+        ->(key : String, text : String) { events << -> { settings.input(key, text) }; nil },
       )
 
       upstream.start
       parts.advertiser.try(&.start)
-      parts.sources.try(&.start)
+      sources.each { |source| guard("通知元 #{source.source_id} の開始") { source.start } }
 
       trap_signals
+      last_history = 0_i64
       until stop_requested?
-        guard("通知元") { parts.sources.try(&.tick) }
+        guard("通知元") { relay.tick }
+        guard("直近の通知") { last_history = sync_recent(relay.history, recent, last_history) }
         guard("ダッシュボード") { dashboard.try(&.tick) }
         until events.empty?
           event = events.shift
@@ -138,7 +163,7 @@ module KxNotifyUtilsFrame
       0
     ensure
       dashboard.try(&.stop) rescue nil
-      parts.try(&.sources).try(&.stop) rescue nil
+      relay.try(&.sources.each { |source| source.stop rescue nil })
       parts.try(&.advertiser).try(&.stop)
       parts.try(&.server).try(&.stop)
       upstream.try(&.stop)
@@ -150,19 +175,87 @@ module KxNotifyUtilsFrame
       property config : Frame::Config
       property server : FrameRelay::Server?
       property advertiser : FrameRelay::Advertiser?
-      property sources : FrameSources::Runner?
+      property desktop : DesktopNotification::Repository?
+      property status : FrameSources::DeferredSource?
 
       def initialize(@config : Frame::Config)
       end
     end
 
+    # 起動から終了まで同じものを使い、設定が変わったら中身だけを差し替えるもの。
+    private record Core,
+      relay : Notify::RelayUsecase,
+      sleep : Sleep::Usecase,
+      battery : FrameSources::BatterySource,
+      icons : Runtime::IconRepository
+
+    # Frame 版の通知元を、いま XSOverlay へ送っているか。
+    private def notifying(core : Core) : Dashboard::FrameState::Notifying
+      return Dashboard::FrameState::Notifying::Paused if core.relay.paused
+      core.sleep.sleeping? ? Dashboard::FrameState::Notifying::Sleeping : Dashboard::FrameState::Notifying::Running
+    end
+
+    # 中継が履歴へ足した通知を、ダッシュボードの直近の通知へ写す。どこまで写したかを返す。
+    private def sync_recent(history : Notify::History, recent : Dashboard::Recent, last : Int64) : Int64
+      fresh = history.entries.select { |entry| entry.id > last }
+      fresh.reverse_each do |entry|
+        recent.add(entry.title, Dashboard::RecentEntry::Origin::Frame, entry.at, entry.app_name, entry.outcome.delivered?)
+      end
+      fresh.first?.try(&.id) || last
+    end
+
+    # ダッシュボードの設定画面を組み立てる。
+    private def build_settings(parts : Parts, core : Core, translate, upstream, pc_connected : -> Bool, recent) : Frame::DashboardSettings
+      hooks = Frame::DashboardSettings::Hooks.new
+      hooks.observed_apps = -> { core.relay.observed_apps }
+      hooks.desktop_status = -> do
+        desktop = parts.desktop
+        key = if desktop.nil?
+                "disabled"
+              elsif !desktop.connected?
+                "disconnected"
+              else
+                desktop.serving? ? "serving" : "monitoring"
+              end
+        KxNotifyUtilsFrame.t("dashboard.settings.frame.desktop_status.#{key}")
+      end
+      hooks.relaying = -> { !core.relay.paused }
+      hooks.sleeping = -> { core.sleep.sleeping? }
+      hooks.on_toggle_pause = -> do
+        core.relay.paused = !core.relay.paused
+        Log.info { core.relay.paused ? "通知を一時停止した" : "通知を再開した" }
+      end
+      hooks.on_toggle_sleep = -> do
+        if core.sleep.sleeping?
+          core.sleep.stop
+          Log.info { "おやすみモードを終えた" }
+        else
+          ends = core.sleep.start_manual
+          Log.info { "おやすみモードを始めた（#{ends.to_s("%H:%M")} まで）" }
+        end
+      end
+      hooks.on_send_test = ->(resolved : ::Config::Resolved) do
+        core.relay.send_test(
+          resolved, KxNotifyUtilsFrame.t("notify.test.title"), KxNotifyUtilsFrame.t("notify.test.body"),
+          DesktopNotification::SOURCE_ID)
+        nil
+      end
+      Frame::DashboardSettings.new(
+        -> { parts.config },
+        translate,
+        ->(updated : Frame::Config) { change_config(parts, core, updated, upstream, pc_connected, recent) },
+        VERSION,
+        hooks,
+      )
+    end
+
     # ダッシュボードで保存された設定を書き出し、変わった部分だけを作り直す。
     # できなかったときは、画面へ出す理由の文を返す。
     #
-    # 書き出すのは、いまの設定ファイルへ、押された項目だけを載せたものである。
+    # 書き出すのは、いまの設定ファイルへ、画面で変えた項目だけを載せたものである。
     # 常駐の持っている設定の全体で置き換えると、起動のあとに手で書き換えた項目を失う。
     # 手で書き換えたほかの項目は、ファイルには残るが、起動し直すまで動作には表れない。
-    private def change_config(parts : Parts, updated : Frame::Config, keys : Array(String), upstream, pc_connected : -> Bool, recent) : String?
+    private def change_config(parts : Parts, core : Core, updated : Frame::Config, upstream, pc_connected : -> Bool, recent) : String?
       previous = parts.config
       return nil if updated.to_json == previous.to_json
 
@@ -170,7 +263,7 @@ module KxNotifyUtilsFrame
       # 読めない設定ファイルは、利用者が直している途中かもしれないので上書きしない。
       begin
         disk = Frame::Config.load(Frame::Paths.config_path)
-        merged = keys.reduce(disk) { |current, key| Frame::DashboardSettings.copy(updated, current, key) }
+        merged = Frame::Config.merge(previous, updated, disk)
         unless merged.validate.empty?
           Log.warn { "設定ファイルの内容と合わないため、ダッシュボードからの変更を見送った: #{merged.validate.join(" / ")}" }
           return KxNotifyUtilsFrame.t("dashboard.settings.frame.conflict")
@@ -182,6 +275,15 @@ module KxNotifyUtilsFrame
       end
       Log.info { "ダッシュボードから設定を変更した" }
       parts.config = updated
+
+      setup_logging(updated.log_level) if previous.log_level != updated.log_level
+
+      # 送り先のポートを変えたら、XSOverlay へつなぎ直す。
+      if previous.xsoverlay.websocket_port != updated.xsoverlay.websocket_port
+        upstream.stop
+        upstream.settings = KxNotifyUtilsFrame.upstream(updated).settings
+        upstream.start
+      end
 
       # 中継を始め直すと、つながっている PC 版は切れてつなぎ直す。広告だけの変更では中継に触らない。
       if relay_changed?(previous, updated)
@@ -196,13 +298,45 @@ module KxNotifyUtilsFrame
         parts.advertiser.try(&.start)
       end
 
+      # フィルタ、既定の通知設定、アプリ別ルールは、設定の差し替え 1 回で次の通知から使われる。
+      root = updated.to_root
+      core.relay.config = root
+      core.sleep.config = root.sleep
+      core.icons.clear
+
       if previous.battery.to_json != updated.battery.to_json
-        parts.sources.try(&.battery=(build_battery(updated)))
+        core.battery.configure(updated.battery.enabled, updated.battery.low_percent, updated.battery.critical_percent)
       end
-      if previous.service_status.enabled != updated.service_status.enabled
-        parts.sources.try(&.status=(build_status(updated)))
+      # 通知元は、自分の設定が変わったものだけを作り直す。
+      # 変わっていないものまで作り直すと、障害検知は続いている障害をもう一度知らせてしまう。
+      if previous.desktop.to_json != updated.desktop.to_json
+        parts.desktop = replace_source(core.relay, parts.desktop, build_desktop(updated))
+      end
+      # 障害検知は、有効のまま変えたときは設定だけを差し替える。
+      # 作り直すと、見てきた状態を失う。作り直した直後の障害は「初めて見た状態」として知らせないので、
+      # 継続時間を計っている途中の障害が、知らせないまま通知済みになる。
+      if previous.service_status.to_json != updated.service_status.to_json
+        inner = parts.status.try(&.inner).as?(ServiceStatus::Repository)
+        if inner && updated.service_status.enabled
+          inner.settings = status_settings(updated)
+        else
+          parts.status = replace_source(core.relay, parts.status, build_status(updated, pc_connected))
+        end
       end
       nil
+    end
+
+    # 中継が持つ通知元を入れ替える。前のものは止め、新しいものを始める。
+    private def replace_source(relay : Notify::RelayUsecase, previous : T?, replacement : T?) : T? forall T
+      if previous
+        previous.stop rescue nil
+        relay.sources.delete(previous)
+      end
+      if replacement
+        relay.sources << replacement
+        guard("通知元 #{replacement.source_id} の開始") { replacement.start }
+      end
+      replacement
     end
 
     # 中継を作って待ち受けを始める。待ち受けられなければ Socket::Error を投げる。
@@ -243,37 +377,31 @@ module KxNotifyUtilsFrame
         previous.relay.token != config.relay.token
     end
 
-    private def build_battery(config) : FrameSources::BatteryMonitor?
-      return nil unless config.battery.enabled
+    private def build_desktop(config) : DesktopNotification::Repository?
+      return nil unless config.desktop.enabled
 
-      FrameSources::BatteryMonitor.new(
-        FrameSources::SysfsBatteryReader.new, config.battery.low_percent, config.battery.critical_percent)
+      DesktopNotification::Repository.new(DesktopNotification::Settings.from_json(config.desktop.to_json), VERSION)
     end
 
-    private def build_status(config) : ServiceStatus::Repository?
+    # 外部サービスの障害検知。PC 版が中継につないでいる間は PC 版に任せる。
+    private def build_status(config, pc_connected : -> Bool) : FrameSources::DeferredSource?
       return nil unless config.service_status.enabled
 
-      ServiceStatus::Repository.new(
+      repository = ServiceStatus::Repository.new(
         ServiceStatus::HttpFeedClient.new("KxNotifyUtils/#{VERSION}"),
-        ServiceStatus::Settings.new,
+        status_settings(config),
         ServiceStatus::Texts.new(
           degraded: KxNotifyUtilsFrame.t("notify.service_status.degraded"),
           major_outage: KxNotifyUtilsFrame.t("notify.service_status.major_outage"),
           recovered: KxNotifyUtilsFrame.t("notify.service_status.recovered"),
         ),
       )
+      FrameSources::DeferredSource.new(repository, pc_connected)
     end
 
-    # Frame 版が自分で出す通知元を組み立てる。
-    private def build_sources(config, upstream, pc_connected : -> Bool, recent) : FrameSources::Runner
-      battery = build_battery(config)
-      status = build_status(config)
-      FrameSources::Runner.new(
-        upstream, battery, status,
-        ->(key : String, vars : Hash(String, String)) { KxNotifyUtilsFrame.t(key, vars) },
-        pc_connected,
-        ->(message : Notify::Message) { recent.add(message.title, Dashboard::RecentEntry::Origin::Frame) },
-      )
+    # 設定の写しを渡す。同じものを渡すと、画面の下書きを書き換えたときに動作まで変わる。
+    private def status_settings(config) : ServiceStatus::Settings
+      ServiceStatus::Settings.from_json(config.service_status.to_json)
     end
 
     # SteamVR のダッシュボードのタブを組み立てる。
@@ -490,9 +618,16 @@ module KxNotifyUtilsFrame
     end
   end
 
+  # 設定ファイルに書かれた言語。読めなければ auto とする。誤りの知らせは、このあとの読み込みに任せる。
+  def self.configured_language : String
+    Frame::Config.load(Frame::Paths.config_path).language
+  rescue
+    "auto"
+  end
+
   # コマンドを解釈して実行し、終了コードを返す。
   def self.main(args : Array(String)) : Int32
-    Runtime::I18n.locale = resolve_locale
+    Runtime::I18n.locale = resolve_locale(language: configured_language)
 
     parsed = Frame::CLI.parse(args)
     if error = parsed.error

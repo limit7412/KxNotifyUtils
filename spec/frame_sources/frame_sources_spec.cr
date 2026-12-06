@@ -1,6 +1,6 @@
 require "../spec_helper"
 require "file_utils"
-require "../../src/frame_sources/runner"
+require "../../src/frame_sources/sources"
 require "../../src/runtime/i18n"
 
 private class StubBatteryReader < FrameSources::BatteryReader
@@ -11,21 +11,6 @@ private class StubBatteryReader < FrameSources::BatteryReader
 
   def read : FrameSources::BatteryReading?
     @reading
-  end
-end
-
-private class RecordingSink < Notify::PostRepository
-  getter messages = [] of Notify::Message
-  property? connected : Bool = true
-
-  def sink_id : String
-    "recording"
-  end
-
-  def send_message(message : Notify::Message) : Bool
-    return false unless connected?
-    @messages << message
-    true
   end
 end
 
@@ -73,13 +58,12 @@ private def discharging(percent)
   FrameSources::BatteryReading.new(percent, false)
 end
 
-private def runner_with(sink, battery = nil, status = nil, pc_connected = false, sent = [] of Notify::Message)
-  FrameSources::Runner.new(
-    sink, battery, status,
-    ->(key : String, vars : Hash(String, String)) { Runtime::I18n.t(key, vars) },
-    -> { pc_connected },
-    ->(message : Notify::Message) { sent << message; nil },
-  )
+private def frame_sources_translate
+  ->(key : String, vars : Hash(String, String)) { Runtime::I18n.t(key, vars) }
+end
+
+private def battery_source(reader, enabled = true, low = 20, critical = 10)
+  FrameSources::BatterySource.new(reader, frame_sources_translate, enabled, low, critical)
 end
 
 describe FrameSources::SysfsBatteryReader do
@@ -182,108 +166,83 @@ describe FrameSources::BatteryMonitor do
   end
 end
 
-describe FrameSources::Runner do
-  it "バッテリーが少なくなったら通知を送り、送ったことを伝える" do
-    sink = RecordingSink.new
-    sent = [] of Notify::Message
-    runner = runner_with(sink, battery: monitor_with(StubBatteryReader.new(discharging(15))), sent: sent)
+describe FrameSources::BatterySource do
+  before_each { Runtime::I18n.locale = "ja" }
 
-    runner.tick
-    sink.messages.size.should eq 1
-    sink.messages.first.title.should eq "Steam Frame のバッテリーが少なくなっています"
-    sink.messages.first.body.should eq "残り 15% です。"
-    sent.size.should eq 1
-    runner.battery_reading.should eq discharging(15)
+  it "バッテリーが少なくなったら、中継へ渡す通知を返す" do
+    source = battery_source(StubBatteryReader.new(discharging(15)))
+
+    incoming = source.poll_new
+    incoming.size.should eq 1
+    incoming.first.source.should eq FrameSources::BATTERY_SOURCE_ID
+    incoming.first.app_id.should eq FrameSources::BATTERY_APP_ID
+    incoming.first.app_name.should eq "Steam Frame のバッテリー"
+    incoming.first.title.should eq "残量が少なくなっています"
+    incoming.first.body.should eq "残り 15% です。"
+    incoming.first.icon.should eq Notify::Icon.builtin("warning")
+    source.reading.should eq discharging(15)
+    source.poll_new.should be_empty
   end
 
-  it "障害検知を差し替えても、知らせ済みの残量をもう一度は知らせない" do
-    sink = RecordingSink.new
-    runner = runner_with(sink, battery: monitor_with(StubBatteryReader.new(discharging(15))), status: StubStatusSource.new)
-    now = Time.instant
-    runner.tick(now)
-    sink.messages.size.should eq 1
-
-    replaced = StubStatusSource.new
-    runner.status = replaced
-    runner.tick(now + 2.minutes)
-    sink.messages.size.should eq 1
-    replaced.polls.should be > 0
-
-    runner.status = nil
-    runner.suppressing?.should be_false
+  it "2 回目の残量では、強いほうのアイコンにする" do
+    incoming = battery_source(StubBatteryReader.new(discharging(5))).poll_new
+    incoming.first.title.should eq "まもなく切れます"
+    incoming.first.icon.should eq Notify::Icon.builtin("error")
   end
 
-  it "バッテリーの監視を差し替えると、新しいしきい値ですぐに確かめる" do
+  it "通知を切っていても残量は読み続け、通知は返さない" do
+    source = battery_source(StubBatteryReader.new(discharging(15)), enabled: false)
+
+    source.poll_new.should be_empty
+    source.reading.should eq discharging(15)
+  end
+
+  it "設定を変えると、新しいしきい値で最初から判断する。直近の残量は引き継ぐ" do
     reader = StubBatteryReader.new(discharging(25))
-    sink = RecordingSink.new
-    runner = runner_with(sink, battery: monitor_with(reader))
-    now = Time.instant
-    runner.tick(now)
-    sink.messages.should be_empty
+    source = battery_source(reader)
+    source.poll_new.should be_empty
 
-    runner.battery = monitor_with(reader, low: 30)
-    runner.tick(now + 1.second)
-    sink.messages.size.should eq 1
+    source.configure(true, 30, 10)
+    source.reading.should eq discharging(25)
+    source.poll_new.size.should eq 1
   end
+end
 
-  it "バッテリーは決めた間隔でだけ読む" do
-    reader = StubBatteryReader.new(discharging(50))
-    sink = RecordingSink.new
-    runner = runner_with(sink, battery: monitor_with(reader))
-    now = Time.instant
-    runner.tick(now)
+describe FrameSources::BatteryMessageBuilder do
+  it "表示時間が短い設定でも、読める長さまで延ばす" do
+    builder = FrameSources::BatteryMessageBuilder.new(Fakes::Icons.new)
+    incoming = Notify::Incoming.new(FrameSources::BATTERY_SOURCE_ID, FrameSources::BATTERY_APP_ID, "バッテリー", "少ない", "残り 15%")
+    defaults = Config::Defaults.new
 
-    reader.reading = discharging(5)
-    runner.tick(now + 1.second)
-    sink.messages.should be_empty
-
-    runner.tick(now + FrameSources::Runner::BATTERY_INTERVAL + 1.second)
-    sink.messages.size.should eq 1
-    sink.messages.first.title.should eq "Steam Frame のバッテリーがまもなく切れます"
+    builder.build(incoming, defaults.to_resolved).timeout.should eq FrameSources::BatteryMessageBuilder::MIN_TIMEOUT
+    defaults.timeout = 12.0
+    message = builder.build(incoming, defaults.to_resolved)
+    message.timeout.should eq 12.0
+    message.title.should eq "バッテリー: 少ない"
   end
+end
 
-  it "XSOverlay へ渡せなかった通知は、送ったことにしない" do
-    sink = RecordingSink.new
-    sink.connected = false
-    sent = [] of Notify::Message
-    runner = runner_with(sink, battery: monitor_with(StubBatteryReader.new(discharging(15))), sent: sent)
-
-    runner.tick
-    sent.should be_empty
-  end
-
-  it "PC 版がつないでいなければ、障害検知の通知を自分で出す" do
-    sink = RecordingSink.new
+describe FrameSources::DeferredSource do
+  it "PC 版がつないでいなければ、通知をそのまま返す" do
     status = StubStatusSource.new
     status.pending = [Notify::Incoming.new("service_status", "vrchat", "VRChat", "一部障害", "一部で障害が発生しています")]
-    runner = runner_with(sink, status: status)
+    source = FrameSources::DeferredSource.new(status, -> { false })
 
-    runner.suppressing?.should be_false
-    runner.tick
-    sink.messages.map(&.title).should eq ["VRChat: 一部障害"]
+    source.deferring?.should be_false
+    source.source_id.should eq "service_status"
+    source.poll_interval.should eq 1.second
+    source.poll_new.map(&.title).should eq ["一部障害"]
   end
 
-  it "PC 版がつないでいる間は、配信を読み続けたうえで通知を出さない" do
-    sink = RecordingSink.new
+  it "PC 版がつないでいる間は、内側を読み続けたうえで通知を返さない" do
     status = StubStatusSource.new
     status.pending = [Notify::Incoming.new("service_status", "vrchat", "VRChat", "一部障害", "一部で障害が発生しています")]
-    runner = runner_with(sink, status: status, pc_connected: true)
+    source = FrameSources::DeferredSource.new(status, -> { true })
 
-    runner.suppressing?.should be_true
-    runner.tick
+    source.deferring?.should be_true
+    source.poll_new.should be_empty
     status.polls.should eq 1
-    sink.messages.should be_empty
-  end
-
-  it "PC 版がつないでいても、バッテリーの通知は出す" do
-    sink = RecordingSink.new
-    runner = runner_with(sink, battery: monitor_with(StubBatteryReader.new(discharging(15))), pc_connected: true)
-
-    runner.tick
-    sink.messages.size.should eq 1
-  end
-
-  it "障害検知を使っていなければ、任せている扱いにしない" do
-    runner_with(RecordingSink.new, pc_connected: true).suppressing?.should be_false
+    # 捨てた通知は、PC 版が切れたあとにも出てこない。
+    source.poll_new.should be_empty
   end
 end

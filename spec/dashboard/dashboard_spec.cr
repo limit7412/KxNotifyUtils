@@ -109,9 +109,10 @@ end
 private def frame_state(
   xsoverlay = true, relay = true, clients = 0, battery : Dashboard::BatteryStatus? = nil,
   suppressing = false, recent = [] of Dashboard::RecentEntry,
+  notifying = Dashboard::FrameState::Notifying::Running,
 )
   Dashboard::FrameState.new(
-    version: "1.2.3", xsoverlay_connected: xsoverlay, relay_enabled: relay, relay_port: 42071,
+    version: "1.2.3", xsoverlay_connected: xsoverlay, notifying: notifying, relay_enabled: relay, relay_port: 42071,
     pc_clients: clients, battery: battery, suppressing: suppressing, recent: recent)
 end
 
@@ -184,7 +185,7 @@ describe Dashboard::FramePresenter do
   it "バッテリーの残量で良し悪しを分ける" do
     presenter = Dashboard::FramePresenter.new(dashboard_translate)
     tone = ->(percent : Int32, charging : Bool) do
-      presenter.snapshot(frame_state(battery: Dashboard::BatteryStatus.new(percent, charging))).cards[2].tone
+      presenter.snapshot(frame_state(battery: Dashboard::BatteryStatus.new(percent, charging))).cards[3].tone
     end
     tone.call(64, false).should eq Dashboard::Tone::Ok
     tone.call(15, false).should eq Dashboard::Tone::Warn
@@ -203,6 +204,26 @@ describe Dashboard::FramePresenter do
     texts.should contain("PC")
     texts.should contain("Frame")
     texts.should_not contain("通知はまだありません。")
+  end
+
+  it "Frame の中で出た通知は、アプリの名前と、届いたかどうかを出す" do
+    at = Time.local(2026, 12, 6, 21, 34, 0)
+    presenter = Dashboard::FramePresenter.new(dashboard_translate)
+    rows = presenter.snapshot(frame_state(recent: [
+      Dashboard::RecentEntry.new(at, "新着", Dashboard::RecentEntry::Origin::Frame, "Vesktop", true),
+      Dashboard::RecentEntry.new(at, "届かなかった", Dashboard::RecentEntry::Origin::Frame, "Vesktop", false),
+    ])).rows
+    rows.map(&.label).should eq ["Vesktop", "Vesktop"]
+    rows.map(&.label_tone).should eq [Dashboard::Tone::Accent, Dashboard::Tone::Ng]
+  end
+
+  it "Frame 版の通知を送っているか、止めているかを出す" do
+    presenter = Dashboard::FramePresenter.new(dashboard_translate)
+    card = ->(notifying : Dashboard::FrameState::Notifying) { presenter.snapshot(frame_state(notifying: notifying)).cards[1] }
+    card.call(Dashboard::FrameState::Notifying::Running).value.should eq "中継しています"
+    card.call(Dashboard::FrameState::Notifying::Running).tone.should eq Dashboard::Tone::Ok
+    card.call(Dashboard::FrameState::Notifying::Paused).value.should eq "一時停止しています"
+    card.call(Dashboard::FrameState::Notifying::Sleeping).value.should eq "睡眠中のため止めています"
   end
 
   it "通知が無ければそう出す" do

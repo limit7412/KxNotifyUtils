@@ -39,6 +39,7 @@ module XSOverlay
       @socket = nil.as(HTTP::WebSocket?)
       @stopping = false
       @backoff = BACKOFF_MIN
+      @generation = 0
     end
 
     def sink_id : String
@@ -60,13 +61,22 @@ module XSOverlay
       host.includes?(':') ? "[#{host}]" : host
     end
 
+    # stop のあとにもう一度呼んでよい。
+    #
+    # stop は、再接続を待っているファイバをその場では終わらせられない。
+    # そのまま始め直すと、古いファイバも待ちが明けてから接続を続け、
+    # 同じ @socket と @connected を 2 本のファイバが書き換えてしまう。
+    # 始めるたびに世代を進め、古い世代のファイバは次に目を覚ましたところで抜けさせる。
     def start : Nil
       @stopping = false
-      spawn(name: "xsoverlay-websocket") { maintain_connection }
+      @backoff = BACKOFF_MIN
+      generation = (@generation += 1)
+      spawn(name: "xsoverlay-websocket") { maintain_connection(generation) }
     end
 
     def stop : Nil
       @stopping = true
+      @generation += 1
       @connected = false
       socket = @socket
       @socket = nil
@@ -91,8 +101,8 @@ module XSOverlay
     end
 
     # 切断を検知したら指数バックオフで再接続する。
-    private def maintain_connection : Nil
-      until @stopping
+    private def maintain_connection(generation : Int32) : Nil
+      until retired?(generation)
         connected_at = nil.as(Time::Span?)
 
         was_connected = false
@@ -103,7 +113,7 @@ module XSOverlay
 
           # 接続を張っている間に停止を頼まれていることがある。
           # そのときの @socket はまだ nil で stop が閉じられないため、ここで閉じて抜ける。
-          if @stopping
+          if retired?(generation)
             socket.close rescue nil
             break
           end
@@ -117,19 +127,22 @@ module XSOverlay
 
           socket.on_message { |text| @on_text.try(&.call(text)) }
           socket.on_close do |_code, _reason|
-            @connected = false
+            @connected = false if @socket.same?(socket)
           end
           @on_connected.try(&.call)
           socket.run
         rescue ex
           Log.debug { "#{peer_name} へ接続できない: #{ex.message}" }
         ensure
-          @connected = false
-          @socket = nil
+          # 止められたあとに始め直されていると、@socket は新しい世代の接続を指している。それには触らない。
+          unless retired?(generation)
+            @connected = false
+            @socket = nil
+          end
           @on_disconnected.try(&.call) if was_connected
         end
 
-        break if @stopping
+        break if retired?(generation)
 
         # 受け入れた直後に切られる状態では、接続のたびに待ち時間を戻すと毎秒つなぎ直してしまう。
         # 一定時間続いた接続が切れたときだけ戻す。
@@ -145,8 +158,14 @@ module XSOverlay
           Log.debug { "#{peer_name} へ #{@backoff.total_seconds.to_i} 秒後に接続し直す" }
         end
         sleep @backoff
+        break if retired?(generation)
         @backoff = {@backoff * 2, BACKOFF_MAX}.min
       end
+    end
+
+    # 止められたか、始め直されて自分が古い世代になったか。
+    private def retired?(generation : Int32) : Bool
+      @stopping || @generation != generation
     end
   end
 end

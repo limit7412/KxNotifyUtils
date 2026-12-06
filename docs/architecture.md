@@ -72,13 +72,22 @@ src/
     command_runner.cr                外部コマンドの実行（Windows ではコンソールを出さない）
     usecase.cr                       探す、ペアリングする、入れる、の手順
     progress.cr                      画面へ出す進み具合（手順のファイバーが書き、主ループが読む）
-  frame_sources/                   Frame 版が自分で出す通知
+  frame_sources/                   ソース実装：Frame 本体の状態（Frame 版）
     battery.cr                       本体のバッテリーの読み取りと、知らせるときの判断
-    runner.cr                        通知元を間隔ごとに確かめて送る。PC 版がつないでいる間の抑止
+    sources.cr                       残量を返す SourceRepository 実装とその整形、PC 版がつないでいる間は通知を任せるソース
+  desktop_notification/            ソース実装：デスクトップの通知（Frame 版）
+    models.cr                        desktop の設定、Notify の呼び出しから読む通知、本文とアイコンの読み替え
+    png.cr                           通知に載ってきた画素を PNG へ直す
+    repository.cr                    セッションバスから通知を受け取る手順（サービスを務める、監視で読む）と SourceRepository 実装
+    usecase.cr                       共通の整形を継承した MessageBuilder
+  dbus/                            D-Bus（デスクトップの通知が使う）
+    wire.cr                          メッセージの組み立てと解析
+    connection.cr                    バスへの接続の抽象と、UNIX ソケットでつなぐ実装
   dashboard/                       SteamVR のダッシュボードのタブ（Frame 版と PC 版の両方が使う）
     models.cr                        画面へ出す内容（札、直近の通知の行、設定の項目）と、押せる場所
     frame_presenter.cr               Frame 版の状態から画面へ出す内容を作る
     pc_presenter.cr                  PC 版の状態から画面へ出す内容を作る
+    settings_form.cr                 設定画面の、版に共通する部分（行の部品、画面の値の入れ物、既定の通知設定とアプリ別ルールのタブ）
     pc_settings.cr                   PC 版の設定画面の中身（設定ウィンドウと同じタブと項目、下書き、保存）
     view.cr                          内容から状態のページを描き、押せる場所を返す
     view_settings.cr                 設定のページ（タブ、行、枚の送り、下の帯のボタン）と、ページを行き来するボタン
@@ -96,8 +105,8 @@ src/
     usecase.cr                       つなぎ直し、タブの作成、状態が変わったときの描き直し、押された場所の処理
   frame/                           Frame 版の実行環境
     paths.cr                         設定、ログ、ユニットの置き場所（XDG）
-    config.cr                        frame.json の型と読み書き
-    dashboard_settings.cr            Frame 版の設定画面のタブと項目、その変え方、下書き
+    config.cr                        frame.json の型と読み書き、検証、Windows 版の設定の形への写し
+    dashboard_settings.cr            Frame 版の設定画面の中身（タブと項目、下書き、保存）
     cli.cr                           コマンドラインの解釈
     systemd.cr                       ユーザーユニットの書き出しと登録
     updater.cr                       実行ファイルの置き換えによる更新
@@ -138,15 +147,29 @@ src/
 
 Frame 版は入口が別（`src/frame_main.cr`）で、Windows 版と同じソースツリーから必要なファイルだけを require する。
 `flag?(:windows)` で 1 つの入口を分岐させていないのは、Windows 版の composition root がトレイ、設定ウィンドウ、WinRT のシムに依存しており、それらを 1 つずつ条件で外すより、Frame 版に要るものだけを並べるほうが依存を追いやすいためである。
-共有しているのは、XSOverlay への WebSocket 送信、外部サービスの障害検知の取得と比較、更新の確認、ログ、文言の仕組みである。
-Windows 版の中継（`notify/usecase`）は Frame 版では使わない。アプリごとのルールと睡眠時の停止を持ち、設定の型ごと持ち込むことになるためで、Frame 版の通知元は `frame_sources/runner.cr` が決まった形で送る。
+共有しているのは、通知の中継（`notify/usecase`）、睡眠時の停止（`sleep/usecase`）、XSOverlay への WebSocket 送信、外部サービスの障害検知、設定の検証、更新の確認、ログ、文言の仕組みである。
+
+Frame 版の通知の流れは Windows 版と同じである。
+通知元は `SourceRepository` を継承して `Incoming` を返し、`notify/usecase` がフィルタ、ルール解決、整形、送信の順に処理する。
+Frame 版の通知元は、デスクトップの通知（`desktop_notification/`）、バッテリー（`frame_sources/`）、外部サービスの障害検知（`service_status/`）の 3 つである。
+PC 版から届いた通知だけはこの流れを通らない。PC 版が整形を済ませているので、中継のサーバ（`frame_relay/server.cr`）がそのまま XSOverlay へ渡す。
+
+設定ファイルは版ごとに形が違う（`config/models.cr` の `Config::Root` と、`frame/config.cr` の `Frame::Config`）。
+ただし通知の扱いを決める項目（filter、defaults、rules、sleep のスケジュール）は、Frame 版も Windows 版の型をそのまま持つ。
+中継と検証は `Config::Root` を受け取るので、Frame 版は自分の設定をその形へ写して渡す（`Frame::Config#to_root`）。
+`Config::Root` をそのまま Frame 版の設定にしなかったのは、Frame 版にだけある項目（PC 版からの中継、自動更新）を持てず、Windows 版にだけある項目（SteamVR への登録の記録、システムヘルス）がファイルに出るためである。
+
+デスクトップの通知は、D-Bus のワイヤ形式を直に扱って読む（`dbus/`）。
+libdbus を使わないのは、Frame 版の実行ファイルの動的な依存を glibc だけに絞ってあるためである（`scripts/build-frame.sh`）。
+使う範囲はメソッドの呼び出しと返事、シグナルの受け取りに限られる。
 
 ダッシュボードのタブは、Frame 版と PC 版が同じ画面（`view.cr`）と同じ進め方（`usecase.cr`）を使う。
+設定のページも、行の部品と、既定の通知設定とアプリ別ルールのタブを共有する（`settings_form.cr`）。版ごとのクラス（`pc_settings.cr`、`frame/dashboard_settings.cr`）は、自分の設定をこの部品の持つ値へ流し込み、保存のときに値から設定を組み立てる。
 版ごとに持つものは 3 つある。
 
 | | Frame 版 | PC 版 |
 |---|---|---|
-| 画面へ出す内容 | `frame_presenter.cr`（XSOverlay、PC 版からの中継、バッテリー） | `pc_presenter.cr`（通知の送り先、中継、システムヘルス） |
+| 画面へ出す内容 | `frame_presenter.cr`（XSOverlay、通知の中継、PC 版からの中継、バッテリー） | `pc_presenter.cr`（通知の送り先、中継、システムヘルス） |
 | 描画先（`Canvas` の実装） | `cairo.cr`（libcairo を実行時に読み込む） | `gdiplus.cr`（GDI+） |
 | SteamVR へ出す手段 | `openvr_overlay.cr`（自分で OpenVR を初期化する） | `shared_openvr_overlay.cr`（SteamVR 連携の接続を借りる） |
 

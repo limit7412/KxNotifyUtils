@@ -1,231 +1,300 @@
+require "log"
 require "../dashboard/models"
+require "../dashboard/settings_form"
 require "../update/models"
 require "./config"
 
 module Frame
-  # ダッシュボードの設定画面に並べる項目と、その変え方。Frame 版が使う。
+  # ダッシュボードの設定画面の中身。Frame 版が使う。
   #
-  # Frame には設定ウィンドウが無く、これまでは設定ファイルを書き換えるしかなかった。
-  # 押した値は下書き（DashboardDraft）へ入り、保存のボタンを押したときに書き出して反映する。PC 版と同じ流れである。
-  # ここに並べるのは、ヘッドセットをかぶったまま変えたくなる項目だけである。
-  # ポート、共有トークン、ログの細かさは置かない。押し間違えると PC 版からつながらなくなり、
-  # 画面からは元へ戻す手がかりも得にくい。ダッシュボードそのものを切る項目も置かない。切ると画面から戻せない。
-  module DashboardSettings
-    RELAY_ENABLED    = "relay.enabled"
-    RELAY_ADVERTISE  = "relay.advertise"
-    BATTERY_ENABLED  = "battery.enabled"
-    BATTERY_LOW      = "battery.low_percent"
-    BATTERY_CRITICAL = "battery.critical_percent"
-    SERVICE_STATUS   = "service_status.enabled"
-    AUTO_UPDATE      = "update.auto_update"
-    UPDATE_CHANNEL   = "update.channel"
+  # Frame には設定ウィンドウが無く、設定を変える画面はここだけである。
+  # タブの並びと名前は PC 版の設定ウィンドウに合わせ、同じ種類の項目は同じタブへ置く。
+  # 既定の通知設定とアプリ別ルールのタブは、PC 版と同じもの（Dashboard::SettingsForm）を使う。
+  # 保存の流れも同じである。押した値は下書きへ入るだけで、保存のボタンを押したときに検証して書き、動作へ反映する。
+  #
+  # PC 版にあって Frame 版に無いタブは、システムヘルスと SteamVR である。
+  # システムヘルスは Windows の計測値を読む通知元で、SteamVR のタブは自動起動の登録を扱う。どちらも Frame には対象が無い。
+  # 「PC 版からの中継」は Frame 版だけのタブである。
+  #
+  # 中継のポートと共有トークン、ダッシュボードそのものの有効と無効は、画面に置かない。
+  # 押し間違えると PC 版からつながらなくなったり、画面から元へ戻せなくなったりする。これらは設定ファイルで変える。
+  class DashboardSettings < Dashboard::SettingsForm
+    Log = ::Log.for("dashboard")
+
+    KEY_SAVE    = Dashboard::SETTINGS_SAVE
+    KEY_DISCARD = Dashboard::SETTINGS_DISCARD
+    KEY_TEST    = "action.test"
+
+    REPOSITORY_URL = "https://github.com/limit7412/KxNotifyUtils"
 
     # 残量のしきい値を 1 回押して動かす幅。
     PERCENT_STEP = 5
 
-    # 設定画面に並べるタブを返す。
-    #
-    # 構成は PC 版の設定ウィンドウに合わせてある。同じ種類の項目は同じ名前のタブへ置き、枠にあたる見出しでまとめる。
-    # 「全般」には更新、「監視対象」には Frame 版が自分で出す通知元を置く。
-    # 中継は PC 版に対応するタブが無いので、Frame 版だけのタブにする。
-    def self.tabs(config : Config, translate : Proc(String, Hash(String, String), String)) : Array(Dashboard::SettingsTab)
-      text = ->(key : String) { translate.call(key, {} of String => String) }
-      t = ->(key : String) { text.call("dashboard.settings.#{key}") }
-      heading = ->(label : String) { Dashboard::Setting.new("", label, Dashboard::SettingKind::Heading, "") }
-      toggle = ->(key : String, label : String, on : Bool) do
-        Dashboard::Setting.new(key, t.call(label), Dashboard::SettingKind::Toggle, t.call(on ? "on" : "off"), on)
-      end
-      percent = ->(key : String, label : String, value : Int32) do
-        Dashboard::Setting.new(key, t.call(label), Dashboard::SettingKind::Stepper, "#{value}%", edit: value.to_s)
-      end
-      [
-        Dashboard::SettingsTab.new("general", text.call("settings.tab.general"), [
-          heading.call(text.call("settings.general.update_group")),
-          toggle.call(AUTO_UPDATE, "frame.auto_update", config.update.auto_update),
-          Dashboard::Setting.new(
-            UPDATE_CHANNEL, text.call("settings.general.update_channel"), Dashboard::SettingKind::Choice,
-            text.call("settings.choice.update_channel.#{config.update.channel}")),
-        ]),
-        Dashboard::SettingsTab.new("sources", text.call("settings.tab.sources"), [
-          heading.call(t.call("frame.battery_group")),
-          toggle.call(BATTERY_ENABLED, "frame.battery_enabled", config.battery.enabled),
-          percent.call(BATTERY_LOW, "frame.battery_low", config.battery.low_percent),
-          percent.call(BATTERY_CRITICAL, "frame.battery_critical", config.battery.critical_percent),
-          heading.call(text.call("settings.sources.service_status_group")),
-          toggle.call(SERVICE_STATUS, "frame.service_status", config.service_status.enabled),
-        ]),
-        Dashboard::SettingsTab.new("relay", t.call("frame.relay_tab"), [
-          toggle.call(RELAY_ENABLED, "frame.relay_enabled", config.relay.enabled),
-          toggle.call(RELAY_ADVERTISE, "frame.relay_advertise", config.relay.advertise),
-        ]),
-      ]
+    # 設定の外にある状態と操作。composition root が渡す。
+    class Hooks
+      # 観測したアプリ。app_id からアプリ名を引く。
+      property observed_apps : Proc(Hash(String, String)) = -> { {} of String => String }
+      # デスクトップの通知を読めているかを表す文。
+      property desktop_status : Proc(String) = -> { "" }
+      # 中継しているか（一時停止していないか）と、睡眠中のため止めているか。
+      property relaying : Proc(Bool) = -> { true }
+      property sleeping : Proc(Bool) = -> { false }
+
+      property on_toggle_pause : Proc(Nil) = -> { }
+      property on_toggle_sleep : Proc(Nil) = -> { }
+      property on_send_test : Proc(::Config::Resolved, Nil) = ->(_settings : ::Config::Resolved) { }
     end
 
-    # 設定画面で変えられる項目の名前。
-    KEYS = [AUTO_UPDATE, UPDATE_CHANNEL, BATTERY_ENABLED, BATTERY_LOW, BATTERY_CRITICAL, SERVICE_STATUS, RELAY_ENABLED, RELAY_ADVERTISE]
+    getter hooks : Hooks
 
-    # 項目を 1 つ変えた新しい設定を返す。元の設定は書き換えない。
-    #
-    # direction は -1（前、減らす）、0（切り替え）、1（次、増やす）である。
-    # 知らない項目と、変えた結果が検証を通らないものは、元と同じ内容を返す。
-    def self.apply(config : Config, key : String, direction : Int32) : Config
-      copy = Config.from_json(config.to_json)
-      case key
-      when RELAY_ENABLED   then copy.relay.enabled = !copy.relay.enabled
-      when RELAY_ADVERTISE then copy.relay.advertise = !copy.relay.advertise
-      when BATTERY_ENABLED then copy.battery.enabled = !copy.battery.enabled
-      when SERVICE_STATUS  then copy.service_status.enabled = !copy.service_status.enabled
-      when AUTO_UPDATE     then copy.update.auto_update = !copy.update.auto_update
-      when BATTERY_LOW
-        # 2 回目の残量より上に保つ。同じか下にすると、1 回目の通知が出る前に 2 回目が出る。
-        copy.battery.low_percent = step(copy.battery.low_percent, direction, copy.battery.critical_percent + 1, BatterySection::PERCENT_RANGE.end)
-      when BATTERY_CRITICAL
-        copy.battery.critical_percent = step(copy.battery.critical_percent, direction, BatterySection::PERCENT_RANGE.begin, copy.battery.low_percent - 1)
-      when UPDATE_CHANNEL
-        channels = ::Update::CHANNELS
-        index = channels.index(copy.update.channel) || 0
-        copy.update.channel = channels[(index + (direction < 0 ? -1 : 1)) % channels.size]
-      else
-        return config
-      end
-      copy.validate.empty? ? copy : config
-    end
-
-    # 残量のしきい値を、キーボードで打った値にした新しい設定を返す。元の設定は書き換えない。
-    #
-    # 範囲の外の値は端へ寄せる。数として読めない入力と、残量の項目でないものは nil を返す。
-    def self.type(config : Config, key : String, text : String) : Config?
-      value = text.strip.rchop('%').strip.to_i?
-      return nil unless value
-
-      copy = Config.from_json(config.to_json)
-      case key
-      when BATTERY_LOW
-        copy.battery.low_percent = value.clamp(copy.battery.critical_percent + 1, BatterySection::PERCENT_RANGE.end)
-      when BATTERY_CRITICAL
-        copy.battery.critical_percent = value.clamp(BatterySection::PERCENT_RANGE.begin, copy.battery.low_percent - 1)
-      else
-        return nil
-      end
-      copy.validate.empty? ? copy : nil
-    end
-
-    # from の項目 1 つの値を to へ写した新しい設定を返す。知らない項目では to をそのまま返す。
-    #
-    # 設定ファイルへ書くときに使う。ファイルの内容へ、画面で変えた項目だけを載せる。
-    def self.copy(from : Config, to : Config, key : String) : Config
-      copy = Config.from_json(to.to_json)
-      case key
-      when RELAY_ENABLED    then copy.relay.enabled = from.relay.enabled
-      when RELAY_ADVERTISE  then copy.relay.advertise = from.relay.advertise
-      when BATTERY_ENABLED  then copy.battery.enabled = from.battery.enabled
-      when BATTERY_LOW      then copy.battery.low_percent = from.battery.low_percent
-      when BATTERY_CRITICAL then copy.battery.critical_percent = from.battery.critical_percent
-      when SERVICE_STATUS   then copy.service_status.enabled = from.service_status.enabled
-      when AUTO_UPDATE      then copy.update.auto_update = from.update.auto_update
-      when UPDATE_CHANNEL   then copy.update.channel = from.update.channel
-      else                       return to
-      end
-      copy
-    end
-
-    # 値を 1 段動かす。段の境目へ揃え、範囲の端では止める。
-    private def self.step(value : Int32, direction : Int32, low : Int32, high : Int32) : Int32
-      return value if direction == 0 || low > high
-
-      moved = if direction > 0
-                (value // PERCENT_STEP + 1) * PERCENT_STEP
-              else
-                ((value - 1) // PERCENT_STEP) * PERCENT_STEP
-              end
-      moved.clamp(low, high)
-    end
-  end
-
-  # ダッシュボードの設定画面で編集している途中の設定。
-  #
-  # 押した値はここへ溜まるだけで、動作は変わらない。保存のボタンが押されたら、変えた項目を save へ渡す。
-  # save は書き出して反映し、できなかったときは理由の文を返す。
-  class DashboardDraft
+    # current はいまの設定を返す。save は設定を書き出して反映し、できなかったときは理由の文を返す。
     def initialize(
       @current : -> Config,
       @translate : Proc(String, Hash(String, String), String),
-      @save : Proc(Config, Array(String), String?),
+      @save : Proc(Config, String?),
+      @version : String = "",
+      @hooks : Hooks = Hooks.new,
     )
-      @draft = @current.call
-      @keys = [] of String
-      @message = ""
+      super(@translate)
+      @base = @current.call
+      @draft = @base.copy
+      @external = false
+      reset_draft
     end
 
+    private def observed_apps : Hash(String, String)
+      @hooks.observed_apps.call
+    end
+
+    private def can_open_url? : Bool
+      false
+    end
+
+    private def open_url(url : String) : Nil
+    end
+
+    # 画面に並べるタブ。呼ぶたびに、いまの下書きと状態から作り直す。
     def tabs : Array(Dashboard::SettingsTab)
-      # 編集していなければ、いまの設定を映す。
-      @draft = @current.call if @keys.empty?
-      DashboardSettings.tabs(@draft, @translate)
+      follow_config
+      @press.clear
+      @type.clear
+      [
+        tab("general", t("settings.tab.general")) { general_tab },
+        tab("sleep", t("settings.tab.sleep")) { sleep_schedule_rows },
+        tab("sources", t("settings.tab.sources")) { sources_tab },
+        tab("sinks", t("settings.tab.sinks")) { sinks_tab },
+        tab("relay", t("dashboard.settings.frame.relay_tab")) { relay_tab },
+        tab("defaults", t("settings.tab.defaults")) { defaults_tab },
+        tab("rules", t("settings.tab.rules")) { rules_tab },
+        tab("about", t("settings.tab.about")) { about_tab },
+        tab("runtime", t("dashboard.settings.pc.runtime_tab")) { runtime_tab },
+      ]
     end
 
+    # 下の帯。テスト通知と保存のボタン、保存の結果や誤りの文を持つ。
     def bar : Dashboard::SettingsBar
+      changed = dirty?
+      message = @message
+      message = t("settings.external_change") if message.empty? && @external && changed
       Dashboard::SettingsBar.new(
-        message: @message,
-        dirty: dirty?,
+        message: message,
+        dirty: changed,
         buttons: [
-          Dashboard::Setting.new(
-            Dashboard::SETTINGS_SAVE, @translate.call("settings.footer.save", {} of String => String),
-            Dashboard::SettingKind::Button, value: "primary", on: true),
+          Dashboard::Setting.new(KEY_TEST, t("settings.footer.send_test"), Dashboard::SettingKind::Button, on: true),
+          Dashboard::Setting.new(KEY_SAVE, t("settings.footer.save"), Dashboard::SettingKind::Button, value: "primary", on: true),
         ],
       )
     end
 
+    # 保存していない変更があるか。
     def dirty? : Bool
-      !@keys.empty? && @draft.to_json != @current.call.to_json
+      config, _ = collect
+      config.nil? || config.to_json != @current.call.to_json
     end
 
+    # 行やボタンが押された。direction は -1（前、減らす）、0（切り替え、押す）、1（次、増やす）。
     def press(key : String, direction : Int32) : Nil
       case key
-      when Dashboard::SETTINGS_SAVE    then save
-      when Dashboard::SETTINGS_DISCARD then discard
-      else
-        @message = ""
-        adopt(key, DashboardSettings.apply(@draft, key, direction))
+      when KEY_SAVE    then save
+      when KEY_DISCARD then discard
+      when KEY_TEST    then send_test
+      else                  press_row(key, direction)
       end
     end
 
-    def input(key : String, text : String) : Nil
-      @message = ""
-      typed = DashboardSettings.type(@draft, key, text)
-      if typed
-        adopt(key, typed)
+    # 設定が外で変わっていたら追う。編集していなければ読み直し、編集中なら変わったことだけを知らせる。
+    private def follow_config : Nil
+      current = @current.call
+      return if current.same?(@base)
+
+      config, _ = collect
+      if @edited && (config.nil? || config.to_json != @base.to_json)
+        @base = current
+        @external = true
       else
-        label = tabs.flat_map(&.settings).find { |setting| setting.key == key }.try(&.label) || key
-        @message = @translate.call("dashboard.settings.not_integer", {"label" => label, "value" => text})
+        reset_draft
       end
     end
 
-    private def adopt(key : String, updated : Config) : Nil
-      return if updated.to_json == @draft.to_json
-
-      @draft = updated
-      @keys << key unless @keys.includes?(key)
+    private def reset_draft : Nil
+      @base = @current.call
+      @draft = @base.copy
+      load_draft
+      @edited = false
+      @external = false
     end
 
     private def discard : Nil
-      @keys.clear
-      @draft = @current.call
+      reset_draft
       @message = ""
     end
 
     private def save : Nil
-      unless dirty?
-        discard
-        return
-      end
+      config = checked("settings.dialog.cannot_save")
+      return unless config
 
-      failure = @save.call(@draft, @keys.dup)
-      if failure
+      if failure = @save.call(config)
         @message = failure
       else
-        discard
-        @message = @translate.call("settings.dialog.saved_body", {} of String => String)
+        reset_draft
+        @message = t("settings.dialog.saved_body")
       end
+    end
+
+    # テスト通知は保存せず、編集中の既定の通知設定で送る。保存と同じ検証を通す。
+    private def send_test : Nil
+      config = checked("settings.dialog.cannot_send_test")
+      return unless config
+
+      @hooks.on_send_test.call(config.defaults.to_resolved)
+      @message = t("dashboard.settings.pc.test_sent")
+    end
+
+    # 画面の値から組み立てた設定を、検証して返す。通らなければ、理由を帯へ出して nil を返す。
+    private def checked(title : String) : Config?
+      config, errors = collect
+      errors = config.validate if config
+      return config if config && errors.empty?
+
+      @message = failure(title, errors)
+      nil
+    end
+
+    private def general_tab : Nil
+      choice("log_level", t("settings.general.log_level"), LOG_LEVELS)
+      choice("language", t("settings.general.language"), LANGUAGES)
+      note(t("settings.general.language_note"))
+
+      heading(t("settings.general.update_group"))
+      check("update.auto_update", t("dashboard.settings.frame.auto_update"))
+      choice("update_channel", t("settings.general.update_channel"), UPDATE_CHANNELS, "update_channel")
+    end
+
+    private def sources_tab : Nil
+      heading(t("dashboard.settings.frame.desktop_group"))
+      check("desktop.enabled", t("settings.sources.enable"))
+      check("desktop.serve", t("dashboard.settings.frame.desktop_serve"))
+      note(t("dashboard.settings.frame.desktop_note"))
+      note(t("dashboard.settings.frame.desktop_state", {"status" => @hooks.desktop_status.call}))
+
+      heading(t("dashboard.settings.frame.battery_group"))
+      check("battery.enabled", t("settings.sources.enable"))
+      # 2 回目は 1 回目より小さく保つ。同じか上にすると、1 回目の通知が出る前に 2 回目が出る。
+      low = @numbers["battery.low_percent"]? || BatterySection::PERCENT_RANGE.begin
+      critical = @numbers["battery.critical_percent"]? || BatterySection::PERCENT_RANGE.begin
+      spin("battery.low_percent", t("dashboard.settings.frame.battery_low"), critical + 1, BatterySection::PERCENT_RANGE.end, PERCENT_STEP)
+      spin("battery.critical_percent", t("dashboard.settings.frame.battery_critical"), BatterySection::PERCENT_RANGE.begin, low - 1, PERCENT_STEP)
+
+      service_status_rows(show_feed_environment?)
+      note(t("dashboard.settings.frame.service_status_note"))
+    end
+
+    # 取得先の切り替えを画面に出すか。条件は PC 版と同じで、プレリリースの版と、取得先が既に本番でないときに出す。
+    private def show_feed_environment? : Bool
+      stable = ::Update::Version.parse?(@version).try(&.stable?) || false
+      !stable || @draft.service_status.feed_environment != "prod"
+    end
+
+    private def sinks_tab : Nil
+      heading("XSOverlay")
+      note(t("dashboard.settings.frame.sink_note"))
+      spin("xsoverlay.websocket_port", t("settings.sinks.websocket_port"), Config::PORT_RANGE.begin, Config::PORT_RANGE.end)
+    end
+
+    private def relay_tab : Nil
+      check("relay.enabled", t("dashboard.settings.frame.relay_enabled"))
+      check("relay.advertise", t("dashboard.settings.frame.relay_advertise"))
+      note(t("dashboard.settings.frame.relay_note"))
+    end
+
+    private def about_tab : Nil
+      note("KxNotifyUtils #{@version}")
+      note(REPOSITORY_URL)
+    end
+
+    # 保存を待たず、押したときに働く操作。設定ファイルには残らない。
+    private def runtime_tab : Nil
+      note(t("dashboard.settings.frame.runtime_note"))
+      @rows << Dashboard::Setting.new("runtime.relaying", t("dashboard.settings.pc.relaying"), Dashboard::SettingKind::Toggle, on: @hooks.relaying.call)
+      @press["runtime.relaying"] = ->(_direction : Int32) { @hooks.on_toggle_pause.call }
+      @rows << Dashboard::Setting.new("runtime.sleeping", t("dashboard.settings.pc.sleeping"), Dashboard::SettingKind::Toggle, on: @hooks.sleeping.call)
+      @press["runtime.sleeping"] = ->(_direction : Int32) { @hooks.on_toggle_sleep.call }
+    end
+
+    # 下書きを画面の値へ流し込む。
+    private def load_draft : Nil
+      @texts.clear
+      @checks.clear
+      @choices.clear
+      @numbers.clear
+
+      @choices["log_level"] = @draft.log_level
+      @choices["language"] = @draft.language
+      @checks["update.auto_update"] = @draft.update.auto_update
+      @choices["update_channel"] = @draft.update.channel
+      load_sleep(@draft.sleep.schedule, @draft.sleep.manual_duration_h)
+
+      @checks["desktop.enabled"] = @draft.desktop.enabled
+      @checks["desktop.serve"] = @draft.desktop.serve
+      @checks["battery.enabled"] = @draft.battery.enabled
+      @numbers["battery.low_percent"] = @draft.battery.low_percent
+      @numbers["battery.critical_percent"] = @draft.battery.critical_percent
+      load_service_status(@draft.service_status)
+
+      @numbers["xsoverlay.websocket_port"] = @draft.xsoverlay.websocket_port
+      @checks["relay.enabled"] = @draft.relay.enabled
+      @checks["relay.advertise"] = @draft.relay.advertise
+
+      load_notification(@draft.defaults, @draft.filter, @draft.rules)
+    end
+
+    # 画面の値から設定を組み立てる。数値として読めない値があれば、設定は返さない。
+    # 画面に無い項目（中継のポートとトークンなど）は下書きのものを引き継ぐ。
+    private def collect : {Config?, Array(String)}
+      errors = [] of String
+
+      config = @draft.copy
+      config.log_level = selected("log_level", LOG_LEVELS)
+      config.language = selected("language", LANGUAGES)
+      config.update.auto_update = checked?("update.auto_update")
+      config.update.channel = selected("update_channel", UPDATE_CHANNELS)
+      config.sleep.manual_duration_h = collect_sleep(config.sleep.schedule)
+
+      config.desktop.enabled = checked?("desktop.enabled")
+      config.desktop.serve = checked?("desktop.serve")
+      config.battery.enabled = checked?("battery.enabled")
+      config.battery.low_percent = number_value("battery.low_percent")
+      config.battery.critical_percent = number_value("battery.critical_percent")
+      collect_service_status(config.service_status, show_feed_environment?)
+
+      config.xsoverlay.websocket_port = number_value("xsoverlay.websocket_port")
+      config.relay.enabled = checked?("relay.enabled")
+      config.relay.advertise = checked?("relay.advertise")
+
+      config.rules = collect_notification(config.defaults, config.filter, errors)
+
+      return {nil, errors} unless errors.empty?
+      {config, errors}
     end
   end
 end

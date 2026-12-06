@@ -489,111 +489,247 @@ describe Dashboard::OverlayPointer do
   end
 end
 
+private def frame_form(current : -> Frame::Config, save : Proc(Frame::Config, String?)? = nil, version = "0.7.0", hooks = Frame::DashboardSettings::Hooks.new)
+  Frame::DashboardSettings.new(
+    current, settings_translate, save || ->(_updated : Frame::Config) { nil.as(String?) }, version, hooks)
+end
+
+private def frame_row(form : Frame::DashboardSettings, key : String) : Dashboard::Setting
+  form.tabs.flat_map(&.settings).find { |setting| setting.key == key } || raise "行が無い: #{key}"
+end
+
 describe Frame::DashboardSettings do
   before_each { Runtime::I18n.locale = "ja" }
 
-  it "いまの値を、PC 版の設定ウィンドウと同じ名前のタブへ並べる" do
+  it "タブを、PC 版の設定ウィンドウと同じ名前と順で並べる" do
+    form = frame_form(-> { Frame::Config.new })
+
+    form.tabs.map(&.label).should eq [
+      "全般", "睡眠時の停止", "監視対象", "通知先", "PC 版からの中継", "既定の通知設定", "アプリ別ルール", "情報", "操作",
+    ]
+  end
+
+  it "いまの値を並べる" do
     config = Frame::Config.new
     config.battery.low_percent = 25
     config.update.channel = "test"
     config.service_status.enabled = false
-    tabs = Frame::DashboardSettings.tabs(config, settings_translate)
+    config.desktop.serve = false
+    form = frame_form(-> { config })
 
-    tabs.map(&.label).should eq ["全般", "監視対象", "PC 版からの中継"]
-    tabs[0].settings.map(&.label).should eq ["更新の確認", "自動で更新する", "更新を追うチャンネル"]
-    tabs[1].settings.map(&.key).should eq [
-      "", "battery.enabled", "battery.low_percent", "battery.critical_percent", "", "service_status.enabled",
-    ]
-    settings = tabs.flat_map(&.settings)
-    low = settings.find! { |setting| setting.key == "battery.low_percent" }
-    low.value.should eq "25%"
+    low = frame_row(form, "battery.low_percent")
+    low.value.should eq "25"
     low.kind.stepper?.should be_true
-    settings.find! { |setting| setting.key == "update.channel" }.value.should eq "test: プレリリースも受け取る"
-    status = settings.find! { |setting| setting.key == "service_status.enabled" }
-    status.on.should be_false
-    status.value.should eq "オフ"
+    frame_row(form, "update_channel").value.should eq "test: プレリリースも受け取る"
+    frame_row(form, "sources.service_status.enabled").on.should be_false
+    frame_row(form, "desktop.enabled").on.should be_true
+    frame_row(form, "desktop.serve").on.should be_false
+    frame_row(form, "xsoverlay.websocket_port").value.should eq "42070"
+    frame_row(form, "defaults.title_template").value.should eq "{app_name}: {title}"
   end
 
-  it "並べる項目は、変え方を知っている項目と一致する" do
-    keys = Frame::DashboardSettings.tabs(Frame::Config.new, settings_translate).flat_map(&.settings).map(&.key).reject(&.empty?)
-    keys.sort.should eq Frame::DashboardSettings::KEYS.sort
+  it "中継のポートとトークン、ダッシュボードの有効と無効は並べない" do
+    keys = frame_form(-> { Frame::Config.new }).tabs.flat_map(&.settings).map(&.key)
+
+    keys.should_not contain("relay.port")
+    keys.should_not contain("relay.token")
+    keys.should_not contain("dashboard.enabled")
   end
 
-  it "どのタブの項目も 1 画面に収まる" do
-    tabs = Frame::DashboardSettings.tabs(Frame::Config.new, settings_translate)
-    tabs.each do |tab|
-      hits = settings_view.render(Dashboard::SettingsSpecCanvas.new, settings_snapshot(tabs: tabs), Dashboard::Page::Settings, tab.key)
-      tab.settings.reject(&.kind.heading?).each do |setting|
-        hits.any?(&.action.starts_with?("set:#{setting.key}:")).should be_true
-      end
-    end
+  it "URL を開くボタンは並べない" do
+    keys = frame_form(-> { Frame::Config.new }).tabs.flat_map(&.settings).map(&.key)
+    keys.any?(&.starts_with?("open.")).should be_false
   end
 
-  it "入と切を切り替える。元の設定は書き換えない" do
-    config = Frame::Config.new
-    updated = Frame::DashboardSettings.apply(config, "battery.enabled", 0)
+  it "押した値は下書きへ入るだけで、保存を押すまで渡さない" do
+    current = Frame::Config.new
+    saved = [] of Frame::Config
+    form = frame_form(-> { current }, ->(updated : Frame::Config) { saved << updated; current = updated; nil.as(String?) })
 
-    updated.battery.enabled.should be_false
-    config.battery.enabled.should be_true
+    form.bar.dirty.should be_false
+    form.tabs
+    form.press("battery.low_percent", 1)
+    form.press("relay.advertise", 0)
+    saved.should be_empty
+    current.battery.low_percent.should eq 20
+    form.bar.dirty.should be_true
+    frame_row(form, "battery.low_percent").value.should eq "25"
+
+    form.press(Dashboard::SETTINGS_SAVE, 0)
+    saved.size.should eq 1
+    saved[0].battery.low_percent.should eq 25
+    saved[0].relay.advertise.should be_false
+    form.bar.dirty.should be_false
+    form.bar.message.should eq Runtime::I18n.t("settings.dialog.saved_body")
   end
 
-  it "残量のしきい値を 5 ずつ動かす" do
-    config = Frame::Config.new
-    Frame::DashboardSettings.apply(config, "battery.low_percent", 1).battery.low_percent.should eq 25
-    Frame::DashboardSettings.apply(config, "battery.low_percent", -1).battery.low_percent.should eq 15
-    config.battery.low_percent = 22
-    Frame::DashboardSettings.apply(config, "battery.low_percent", 1).battery.low_percent.should eq 25
-    Frame::DashboardSettings.apply(config, "battery.low_percent", -1).battery.low_percent.should eq 20
+  it "画面に無い項目は、保存しても元の値のままにする" do
+    current = Frame::Config.new
+    current.relay.token = "abcdefghijklmnop"
+    current.relay.port = 50000
+    current.dashboard.openvr_library_path = "/opt/x/libopenvr_api.so"
+    saved = [] of Frame::Config
+    form = frame_form(-> { current }, ->(updated : Frame::Config) { saved << updated; nil.as(String?) })
+    form.tabs
+    form.press("desktop.enabled", 0)
+    form.press(Dashboard::SETTINGS_SAVE, 0)
+
+    saved[0].relay.token.should eq "abcdefghijklmnop"
+    saved[0].relay.port.should eq 50000
+    saved[0].dashboard.openvr_library_path.should eq "/opt/x/libopenvr_api.so"
+    saved[0].desktop.enabled.should be_false
   end
 
-  it "1 回目の残量は 2 回目より上に、2 回目は 1 回目より下に保つ" do
-    config = Frame::Config.new
-    config.battery.low_percent = 15
-    config.battery.critical_percent = 10
-    Frame::DashboardSettings.apply(config, "battery.low_percent", -1).battery.low_percent.should eq 11
-    Frame::DashboardSettings.apply(config, "battery.critical_percent", 1).battery.critical_percent.should eq 14
+  it "取り消すと、いまの設定へ戻る" do
+    current = Frame::Config.new
+    form = frame_form(-> { current })
+    form.tabs
+    form.press("battery.enabled", 0)
+    form.press(Dashboard::SETTINGS_DISCARD, 0)
 
-    config.battery.low_percent = 99
-    Frame::DashboardSettings.apply(config, "battery.low_percent", 1).battery.low_percent.should eq 99
-    config.battery.critical_percent = 1
-    Frame::DashboardSettings.apply(config, "battery.critical_percent", -1).battery.critical_percent.should eq 1
+    form.bar.dirty.should be_false
+    frame_row(form, "battery.enabled").on.should be_true
   end
 
-  it "更新のチャンネルを前後へ移す" do
-    config = Frame::Config.new
-    Frame::DashboardSettings.apply(config, "update.channel", 1).update.channel.should eq "test"
-    Frame::DashboardSettings.apply(config, "update.channel", -1).update.channel.should eq "test"
-    config.update.channel = "test"
-    Frame::DashboardSettings.apply(config, "update.channel", 1).update.channel.should eq "stable"
+  it "保存できなかったら、理由を出して下書きを残す" do
+    current = Frame::Config.new
+    form = frame_form(-> { current }, ->(_updated : Frame::Config) { "書けません".as(String?) })
+    form.tabs
+    form.press("battery.enabled", 0)
+    form.press(Dashboard::SETTINGS_SAVE, 0)
+
+    form.bar.message.should eq "書けません"
+    form.bar.dirty.should be_true
   end
 
-  it "知らない項目では何も変えない" do
-    config = Frame::Config.new
-    Frame::DashboardSettings.apply(config, "relay.token", 1).should be config
-    Frame::DashboardSettings.apply(config, "dashboard.enabled", 0).should be config
+  it "検証を通らない値は保存へ渡さず、理由を出す" do
+    saved = [] of Frame::Config
+    form = frame_form(-> { Frame::Config.new }, ->(updated : Frame::Config) { saved << updated; nil.as(String?) })
+    form.tabs
+    form.input("sleep.schedule.start", "25:00")
+    form.press(Dashboard::SETTINGS_SAVE, 0)
+
+    saved.should be_empty
+    form.bar.message.should contain "保存できません"
+    form.bar.message.should contain "sleep.schedule.start"
   end
 
-  it "項目 1 つの値だけを、別の設定へ写す" do
+  it "残量は 1 回目を 2 回目より上に保つ。キーボードで打った値も範囲へ寄せ、数でない入力は知らせる" do
+    form = frame_form(-> { Frame::Config.new })
+    form.tabs
+
+    form.input("battery.low_percent", " 33 ")
+    frame_row(form, "battery.low_percent").value.should eq "33"
+    form.input("battery.critical_percent", "90")
+    frame_row(form, "battery.critical_percent").value.should eq "32"
+    form.input("battery.low_percent", "5")
+    frame_row(form, "battery.low_percent").value.should eq "33"
+
+    form.input("battery.low_percent", "たくさん")
+    frame_row(form, "battery.low_percent").value.should eq "33"
+    form.bar.message.should contain "たくさん"
+  end
+
+  it "アプリ別ルールを足して保存できる" do
+    saved = [] of Frame::Config
+    hooks = Frame::DashboardSettings::Hooks.new
+    hooks.observed_apps = -> { {"vesktop" => "Vesktop"} }
+    form = frame_form(-> { Frame::Config.new }, ->(updated : Frame::Config) { saved << updated; nil.as(String?) }, hooks: hooks)
+    form.tabs
+    form.press("rule.add", 0)
+    form.tabs
+    form.press("rule.apply_observed", 0)
+    form.tabs
+    form.press("rule.timeout", 0)
+    form.tabs
+    form.input("rule.timeout", "4")
+    form.input("filter.apps", "org.kde.spectacle\n")
+    form.press(Dashboard::SETTINGS_SAVE, 0)
+
+    saved.size.should eq 1
+    saved[0].rules.size.should eq 1
+    saved[0].rules[0].match_app_id.should eq "vesktop"
+    saved[0].rules[0].timeout.should eq 4.0
+    saved[0].filter.apps.should eq ["org.kde.spectacle"]
+  end
+
+  it "テスト通知は、保存せずに編集中の既定の通知設定で送る" do
+    sent = [] of Config::Resolved
+    saved = [] of Frame::Config
+    hooks = Frame::DashboardSettings::Hooks.new
+    hooks.on_send_test = ->(resolved : Config::Resolved) { sent << resolved; nil }
+    form = frame_form(-> { Frame::Config.new }, ->(updated : Frame::Config) { saved << updated; nil.as(String?) }, hooks: hooks)
+    form.tabs
+    form.input("defaults.sound", "warning")
+    form.press("action.test", 0)
+
+    saved.should be_empty
+    sent.size.should eq 1
+    sent[0].sound.should eq "warning"
+  end
+
+  it "一時停止とおやすみモードは、保存を待たずに頼む" do
+    pressed = [] of String
+    hooks = Frame::DashboardSettings::Hooks.new
+    hooks.on_toggle_pause = -> { pressed << "pause"; nil }
+    hooks.on_toggle_sleep = -> { pressed << "sleep"; nil }
+    hooks.relaying = -> { false }
+    form = frame_form(-> { Frame::Config.new }, hooks: hooks)
+
+    frame_row(form, "runtime.relaying").on.should be_false
+    form.press("runtime.relaying", 0)
+    form.press("runtime.sleeping", 0)
+    pressed.should eq ["pause", "sleep"]
+    form.bar.dirty.should be_false
+  end
+
+  it "編集していない間は、外で変わった設定を映す" do
+    current = Frame::Config.new
+    form = frame_form(-> { current })
+    form.tabs
+
     changed = Frame::Config.new
-    changed.battery.low_percent = 30
-    changed.relay.enabled = false
-    disk = Frame::Config.new
-    disk.relay.port = 50000
-
-    merged = Frame::DashboardSettings.copy(changed, disk, "battery.low_percent")
-    merged.battery.low_percent.should eq 30
-    merged.relay.port.should eq 50000
-    merged.relay.enabled.should be_true
-    disk.battery.low_percent.should eq 20
-    Frame::DashboardSettings.copy(changed, disk, "relay.token").should be disk
+    changed.battery.low_percent = 40
+    current = changed
+    frame_row(form, "battery.low_percent").value.should eq "40"
   end
 
-  it "どの操作のあとも、検証を通る設定を返す" do
-    config = Frame::Config.new
-    keys = Frame::DashboardSettings::KEYS
-    200.times do |index|
-      config = Frame::DashboardSettings.apply(config, keys[index % keys.size], {-1, 0, 1}[(index // keys.size) % 3])
-      config.validate.should be_empty
+  it "編集中に外で設定が変わったら、下書きを残して知らせる" do
+    current = Frame::Config.new
+    form = frame_form(-> { current })
+    form.tabs
+    form.press("battery.enabled", 0)
+
+    changed = Frame::Config.new
+    changed.battery.low_percent = 40
+    current = changed
+    frame_row(form, "battery.enabled").on.should be_false
+    form.bar.message.should eq Runtime::I18n.t("settings.external_change")
+  end
+
+  it "どのタブの行も、どこかの枚に出て押せる" do
+    form = frame_form(-> { Frame::Config.new }, version: "0.7.0-test1")
+    form.tabs
+    form.press("rule.add", 0)
+    view = settings_view
+    snapshot = settings_snapshot(tabs: form.tabs).copy_with(settings_bar: form.bar)
+    snapshot.settings.each do |tab|
+      actions = [] of String
+      view.sheet_count(Dashboard::SettingsSpecCanvas.new, snapshot, tab.key).times do |index|
+        view.render(Dashboard::SettingsSpecCanvas.new, snapshot, Dashboard::Page::Settings, tab.key, index).each do |hit|
+          (hit.y >= 0 && hit.y + hit.h <= Dashboard::View::HEIGHT).should be_true
+          actions << hit.action
+        end
+      end
+      tab.settings.each do |setting|
+        next if setting.kind.heading? || setting.kind.note?
+        next if setting.kind.button? && !setting.on
+        next if setting.kind.text? && setting.edit.nil?
+        reachable = actions.any? do |action|
+          action == setting.key || action == "edit:#{setting.key}" || action.starts_with?("set:#{setting.key}:")
+        end
+        reachable.should be_true
+      end
     end
   end
 end
@@ -853,82 +989,5 @@ describe "設定のページの進め方" do
 
     usecase.page.status?.should be_true
     changes.should be_empty
-  end
-end
-
-describe Frame::DashboardDraft do
-  before_each { Runtime::I18n.locale = "ja" }
-
-  it "押した値は下書きへ入るだけで、保存を押すまで渡さない" do
-    current = Frame::Config.new
-    saved = [] of {Frame::Config, Array(String)}
-    draft = Frame::DashboardDraft.new(-> { current }, settings_translate,
-      ->(updated : Frame::Config, keys : Array(String)) { saved << {updated, keys}; current = updated; nil.as(String?) })
-
-    draft.bar.dirty.should be_false
-    draft.press("battery.low_percent", 1)
-    draft.press("relay.advertise", 0)
-    saved.should be_empty
-    current.battery.low_percent.should eq 20
-    draft.bar.dirty.should be_true
-    draft.tabs.flat_map(&.settings).find! { |setting| setting.key == "battery.low_percent" }.value.should eq "25%"
-
-    draft.press(Dashboard::SETTINGS_SAVE, 0)
-    saved.size.should eq 1
-    saved[0][0].battery.low_percent.should eq 25
-    saved[0][1].should eq ["battery.low_percent", "relay.advertise"]
-    draft.bar.dirty.should be_false
-    draft.bar.message.should eq Runtime::I18n.t("settings.dialog.saved_body")
-  end
-
-  it "取り消すと、いまの設定へ戻る" do
-    current = Frame::Config.new
-    draft = Frame::DashboardDraft.new(-> { current }, settings_translate,
-      ->(_updated : Frame::Config, _keys : Array(String)) { nil.as(String?) })
-    draft.press("battery.enabled", 0)
-    draft.press(Dashboard::SETTINGS_DISCARD, 0)
-
-    draft.bar.dirty.should be_false
-    draft.tabs.flat_map(&.settings).find! { |setting| setting.key == "battery.enabled" }.on.should be_true
-  end
-
-  it "保存できなかったら、理由を出して下書きを残す" do
-    current = Frame::Config.new
-    draft = Frame::DashboardDraft.new(-> { current }, settings_translate,
-      ->(_updated : Frame::Config, _keys : Array(String)) { "書けません".as(String?) })
-    draft.press("battery.enabled", 0)
-    draft.press(Dashboard::SETTINGS_SAVE, 0)
-
-    draft.bar.message.should eq "書けません"
-    draft.bar.dirty.should be_true
-  end
-
-  it "残量は、キーボードで打った値を範囲の中へ寄せて入れる。数でない入力は知らせる" do
-    current = Frame::Config.new
-    draft = Frame::DashboardDraft.new(-> { current }, settings_translate,
-      ->(_updated : Frame::Config, _keys : Array(String)) { nil.as(String?) })
-    find = ->(key : String) { draft.tabs.flat_map(&.settings).find! { |setting| setting.key == key } }
-
-    find.call("battery.low_percent").edit.should eq "20"
-    draft.input("battery.low_percent", " 33% ")
-    find.call("battery.low_percent").value.should eq "33%"
-    draft.input("battery.critical_percent", "90")
-    find.call("battery.critical_percent").value.should eq "32%"
-
-    draft.input("battery.low_percent", "たくさん")
-    find.call("battery.low_percent").value.should eq "33%"
-    draft.bar.message.should contain "たくさん"
-  end
-
-  it "編集していない間は、外で変わった設定を映す" do
-    current = Frame::Config.new
-    draft = Frame::DashboardDraft.new(-> { current }, settings_translate,
-      ->(_updated : Frame::Config, _keys : Array(String)) { nil.as(String?) })
-    draft.tabs
-
-    changed = Frame::Config.new
-    changed.battery.low_percent = 40
-    current = changed
-    draft.tabs.flat_map(&.settings).find! { |setting| setting.key == "battery.low_percent" }.value.should eq "40%"
   end
 end
