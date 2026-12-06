@@ -55,13 +55,20 @@ module DesktopNotification
     # いま通知を受け取るサービスを務めているか。
     getter? serving : Bool = false
 
+    # 返事を待つ呼び出しを覚えておく件数の上限。返事の来ない呼び出しでメモリを使い続けない。
+    PENDING_LIMIT = 32
+
     def initialize(
       @serve : Bool,
       @connect : -> DBus::Connection,
       @version : String,
       @on_notification : Notification -> Nil,
       @retry_wait : Time::Span = RETRY_WAIT,
+      # 新しい通知に付いた番号が分かったときに呼ぶ。置き換えを見分けるために使う。
+      @on_identified : Proc(Notification, UInt32, Nil)? = nil,
     )
+      # 監視で見た Notify の呼び出しのうち、返事（付いた番号）を待っているもの。
+      @pending = {} of {String, UInt32} => Notification
       @stopped = false
       @control = nil.as(DBus::Connection?)
       @monitor = nil.as(DBus::Connection?)
@@ -176,9 +183,11 @@ module DesktopNotification
           return
         end
         writer = DBus::Writer.new
-        writer.uint32(parsed.replaces_id == 0 ? next_id : parsed.replaces_id)
+        id = parsed.replaces_id == 0 ? next_id : parsed.replaces_id
+        writer.uint32(id)
         connection.reply(message, "u", writer.to_slice)
         @on_notification.call(parsed)
+        @on_identified.try(&.call(parsed, id))
       when {INTERFACE, "GetCapabilities"}
         # 表示は XSOverlay が行う。本文を出せることだけを伝え、操作のボタンや装飾は名乗らない。
         writer = DBus::Writer.new
@@ -252,10 +261,27 @@ module DesktopNotification
       !@stopped && generation == @monitor_generation
     end
 
-    # 監視の接続へ届いた 1 通を見る。Notify の呼び出しだけを拾う。
+    # 監視の接続へ届いた 1 通を見る。Notify の呼び出しと、その返事だけを拾う。
+    #
+    # 新しい通知の番号は、通知サービスの返事に入っている。
+    # 呼び出しを送り主と通し番号で覚えておき、返事が来たら番号と結び付ける。
     def observe(message : DBus::Message) : Nil
-      return unless message.type.method_call? && message.interface == INTERFACE && message.member == "Notify"
-      Parser.parse(message).try { |parsed| @on_notification.call(parsed) }
+      case message.type
+      when .method_call?
+        return unless message.interface == INTERFACE && message.member == "Notify"
+        parsed = Parser.parse(message)
+        return unless parsed
+        @on_notification.call(parsed)
+        if parsed.replaces_id == 0 && !message.sender.empty?
+          @pending.shift if @pending.size >= PENDING_LIMIT
+          @pending[{message.sender, message.serial}] = parsed
+        end
+      when .method_return?, .error?
+        parsed = @pending.delete({message.destination, message.reply_serial})
+        return unless parsed && message.type.method_return?
+        id = message.body.first?.try(&.as_i?).try(&.to_u32!) || 0_u32
+        @on_identified.try(&.call(parsed, id)) unless id == 0
+      end
     end
 
     # 失敗は続けて起きるので、最初の 1 回だけを warn で残す。
@@ -289,8 +315,8 @@ module DesktopNotification
     # 溜めておく件数の上限。主ループが止まっている間に通知が続いても、メモリを使い続けない。
     QUEUE_LIMIT = 64
 
-    # 同じ内容の置き換えを覚えておくアプリの数の上限。
-    REMEMBERED_APPS = 128
+    # 内容を覚えておく通知の数の上限。超えたら古いものから忘れる。
+    REMEMBERED = 128
 
     @listener : Listener?
 
@@ -301,7 +327,8 @@ module DesktopNotification
         DBus::SocketConnection.open(path).as(DBus::Connection)
       end
       @queue = [] of Notify::Incoming
-      @last = {} of String => String
+      # 通知の番号ごとの、直近の内容。
+      @last = {} of UInt32 => String
     end
 
     def source_id : String
@@ -313,7 +340,9 @@ module DesktopNotification
     end
 
     def start : Nil
-      listener = Listener.new(@settings.serve, @connect, @version, ->(notification : Notification) { accept(notification) })
+      listener = Listener.new(
+        @settings.serve, @connect, @version, ->(notification : Notification) { accept(notification) },
+        on_identified: ->(notification : Notification, id : UInt32) { identify(notification, id) })
       @listener = listener
       listener.start
     end
@@ -341,22 +370,42 @@ module DesktopNotification
 
     # 受け取った通知を溜める。
     #
-    # 置き換え（replaces_id が 0 でないもの）で内容が前と同じなら捨てる。
+    # 置き換え（replaces_id が 0 でないもの）で、置き換える相手と内容が同じなら捨てる。
     # 進み具合を表す通知は、同じ文面のまま何度も送り直される。そのたびに視界へ出すことになる。
+    #
+    # 比べる相手は通知の番号で決める。アプリごとの直近の内容と比べると、
+    # 同じアプリが 2 つの通知を並べて更新しているときに、内容の変わった置き換えまで捨ててしまう。
     def accept(notification : Notification) : Nil
-      content = "#{notification.summary}\n#{notification.body}"
-      if notification.replaces_id != 0 && @last[notification.app_id]? == content
-        Log.debug { "内容の変わらない置き換えを捨てた: #{notification.app_id}" }
-        return
+      content = content_of(notification)
+      if notification.replaces_id != 0
+        if @last[notification.replaces_id]? == content
+          Log.debug { "内容の変わらない置き換えを捨てた: #{notification.app_id}" }
+          return
+        end
+        remember(notification.replaces_id, content)
       end
-      @last.clear if @last.size >= REMEMBERED_APPS
-      @last[notification.app_id] = content
 
       if @queue.size >= QUEUE_LIMIT
         Log.warn { "通知が溜まりすぎたため捨てた: #{notification.app_id}" }
         return
       end
       @queue << notification.to_incoming
+    end
+
+    # 新しい通知に付いた番号を覚える。あとの置き換えを、この内容と比べる。
+    def identify(notification : Notification, id : UInt32) : Nil
+      remember(id, content_of(notification)) unless id == 0
+    end
+
+    # アプリの識別子も含める。番号が一巡して別のアプリの通知に付いても、同じ内容とは見なさない。
+    private def content_of(notification : Notification) : String
+      "#{notification.app_id}\n#{notification.summary}\n#{notification.body}"
+    end
+
+    private def remember(id : UInt32, content : String) : Nil
+      @last.delete(id)
+      @last.shift if @last.size >= REMEMBERED
+      @last[id] = content
     end
   end
 end

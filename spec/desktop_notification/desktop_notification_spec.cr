@@ -254,6 +254,25 @@ describe DesktopNotification::Listener do
     listener.observe(signal("NameLost", DesktopNotification::BUS_NAME))
     received.map(&.summary).should eq ["写し"]
   end
+
+  it "監視では、返事から新しい通知の番号を知る" do
+    identified = [] of {String, UInt32}
+    listener = DesktopNotification::Listener.new(
+      false, -> { raise DBus::Error.new("spec ではつながない"); StubBus.new.as(DBus::Connection) }, "1.2.3",
+      ->(_notification : DesktopNotification::Notification) { nil }, 10.milliseconds,
+      on_identified: ->(notification : DesktopNotification::Notification, id : UInt32) { identified << {notification.summary, id}; nil })
+
+    call = notify_call(summary: "新着", serial: 9_u32)
+    listener.observe(call)
+    reply = DBus::Message.new(
+      DBus::Message::Type::MethodReturn, 2_u32, reply_serial: 9_u32, destination: call.sender, signature: "u",
+      body: [value(31_u32)])
+    listener.observe(reply)
+    # 同じ返事がもう一度来ても、結び付ける相手はもういない。
+    listener.observe(reply)
+
+    identified.should eq [{"新着", 31_u32}]
+  end
 end
 
 describe DesktopNotification::Repository do
@@ -273,12 +292,32 @@ describe DesktopNotification::Repository do
       repository.accept(DesktopNotification::Parser.parse(notify_call(summary: summary, replaces: replaces)).not_nil!)
     end
 
+    repository.identify(DesktopNotification::Parser.parse(notify_call(summary: "ダウンロード中")).not_nil!, 4_u32)
     accept.call("ダウンロード中", 0_u32)
     accept.call("ダウンロード中", 4_u32)
+    accept.call("ダウンロード完了", 4_u32)
     accept.call("ダウンロード完了", 4_u32)
     # 新しい通知（置き換えでないもの）は、同じ文面でも通す。
     accept.call("ダウンロード完了", 0_u32)
     repository.poll_new.map(&.title).should eq ["ダウンロード中", "ダウンロード完了", "ダウンロード完了"]
+  end
+
+  it "置き換えは、同じ番号の通知の内容と比べる" do
+    repository = DesktopNotification::Repository.new(DesktopNotification::Settings.new, "1.2.3")
+    notification = ->(summary : String, replaces : UInt32) do
+      DesktopNotification::Parser.parse(notify_call(summary: summary, replaces: replaces)).not_nil!
+    end
+
+    # 同じアプリが、通知 1 と通知 2 を並べて更新する。
+    repository.accept(notification.call("処理中", 0_u32))
+    repository.identify(notification.call("処理中", 0_u32), 1_u32)
+    repository.accept(notification.call("完了", 0_u32))
+    repository.identify(notification.call("完了", 0_u32), 2_u32)
+    # 通知 1 の「完了」は、通知 2 と同じ文面でも、通知 1 にとっては変化である。
+    repository.accept(notification.call("完了", 1_u32))
+    repository.accept(notification.call("完了", 2_u32))
+
+    repository.poll_new.map(&.title).should eq ["処理中", "完了", "完了"]
   end
 
   it "溜まりすぎた分は捨てる" do

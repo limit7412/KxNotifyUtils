@@ -94,6 +94,9 @@ module FrameSources
   class DeferredSource < Notify::SourceRepository
     Log = ::Log.for("frame_sources")
 
+    # 包んでいる通知元。設定だけを差し替えるときに使う。
+    getter inner : Notify::SourceRepository
+
     def initialize(@inner : Notify::SourceRepository, @pc_connected : -> Bool)
     end
 

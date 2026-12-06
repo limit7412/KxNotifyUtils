@@ -312,8 +312,16 @@ module KxNotifyUtilsFrame
       if previous.desktop.to_json != updated.desktop.to_json
         parts.desktop = replace_source(core.relay, parts.desktop, build_desktop(updated))
       end
+      # 障害検知は、有効のまま変えたときは設定だけを差し替える。
+      # 作り直すと、見てきた状態を失う。作り直した直後の障害は「初めて見た状態」として知らせないので、
+      # 継続時間を計っている途中の障害が、知らせないまま通知済みになる。
       if previous.service_status.to_json != updated.service_status.to_json
-        parts.status = replace_source(core.relay, parts.status, build_status(updated, pc_connected))
+        inner = parts.status.try(&.inner).as?(ServiceStatus::Repository)
+        if inner && updated.service_status.enabled
+          inner.settings = status_settings(updated)
+        else
+          parts.status = replace_source(core.relay, parts.status, build_status(updated, pc_connected))
+        end
       end
       nil
     end
@@ -381,7 +389,7 @@ module KxNotifyUtilsFrame
 
       repository = ServiceStatus::Repository.new(
         ServiceStatus::HttpFeedClient.new("KxNotifyUtils/#{VERSION}"),
-        ServiceStatus::Settings.from_json(config.service_status.to_json),
+        status_settings(config),
         ServiceStatus::Texts.new(
           degraded: KxNotifyUtilsFrame.t("notify.service_status.degraded"),
           major_outage: KxNotifyUtilsFrame.t("notify.service_status.major_outage"),
@@ -389,6 +397,11 @@ module KxNotifyUtilsFrame
         ),
       )
       FrameSources::DeferredSource.new(repository, pc_connected)
+    end
+
+    # 設定の写しを渡す。同じものを渡すと、画面の下書きを書き換えたときに動作まで変わる。
+    private def status_settings(config) : ServiceStatus::Settings
+      ServiceStatus::Settings.from_json(config.service_status.to_json)
     end
 
     # SteamVR のダッシュボードのタブを組み立てる。
