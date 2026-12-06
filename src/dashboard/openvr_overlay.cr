@@ -30,6 +30,8 @@ module Dashboard
       @system = Pointer(LibOpenVROverlay::IVRSystemFnTable).null
       @overlay = Pointer(LibOpenVROverlay::IVROverlayFnTable).null
       @opened = false
+      # 直前に作ったタブのアイコンのハンドル。タブを消すと SteamVR がアイコンも消す。
+      @thumbnail = LibOpenVROverlay::OVERLAY_HANDLE_INVALID
       @reported_init_error = nil.as(Int32?)
       @logged_library_path = nil.as(String?)
     end
@@ -104,6 +106,7 @@ module Dashboard
 
       width = Proc(UInt64, Float32, Int32).new(@overlay.value.set_overlay_width_in_meters, Pointer(Void).null)
       check("SetOverlayWidthInMeters", width.call(main, width_m))
+      @thumbnail = thumbnail
       main
     end
 
@@ -112,6 +115,7 @@ module Dashboard
 
       Proc(UInt64, Int32).new(@overlay.value.hide_overlay, Pointer(Void).null).call(handle)
       Proc(UInt64, Int32).new(@overlay.value.destroy_overlay, Pointer(Void).null).call(handle)
+      @thumbnail = LibOpenVROverlay::OVERLAY_HANDLE_INVALID
     end
 
     def set_raw(handle : UInt64, pixels : Bytes, width : Int32, height : Int32) : Bool
@@ -120,6 +124,15 @@ module Dashboard
 
       call = Proc(UInt64, Void*, UInt32, UInt32, UInt32, Int32).new(@overlay.value.set_overlay_raw, Pointer(Void).null)
       check("SetOverlayRaw", call.call(handle, pixels.to_unsafe.as(Void*), width.to_u32, height.to_u32, 4_u32))
+    end
+
+    def set_thumbnail(pixels : Bytes, width : Int32, height : Int32) : Bool
+      return false unless @opened
+      return false if @thumbnail == LibOpenVROverlay::OVERLAY_HANDLE_INVALID
+      return false unless pixels.size == width * height * 4
+
+      call = Proc(UInt64, Void*, UInt32, UInt32, UInt32, Int32).new(@overlay.value.set_overlay_raw, Pointer(Void).null)
+      check("SetOverlayRaw", call.call(@thumbnail, pixels.to_unsafe.as(Void*), width.to_u32, height.to_u32, 4_u32))
     end
 
     def visible?(handle : UInt64) : Bool

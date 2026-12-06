@@ -170,6 +170,7 @@ module KxNotifyUtilsFrame
             recent: recent.entries.dup,
           ))
         end,
+        -> { Dashboard::CairoCanvas.create(Dashboard::Icon::SIZE, Dashboard::Icon::SIZE).as(Dashboard::Canvas?) },
       )
     end
 

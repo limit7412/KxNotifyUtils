@@ -35,6 +35,18 @@ module Dashboard
     # k_ulOverlayHandleInvalid
     OVERLAY_HANDLE_INVALID = 0_u64
 
+    # ETextureType_TextureType_DirectX。handle は ID3D11Texture2D* である。
+    TEXTURE_TYPE_DIRECTX = 0
+    # EColorSpace_ColorSpace_Gamma。8 ビットの画素を sRGB の値として読ませる。SetOverlayRaw と同じ扱いになる。
+    COLOR_SPACE_GAMMA = 1
+
+    # Texture_t
+    struct Texture
+      handle : Void*
+      type : Int32
+      color_space : Int32
+    end
+
     # VREvent_t。
     #
     # openvr_capi.h は Windows 以外で 4 バイト境界に詰める（#pragma pack( push, 4 )）。

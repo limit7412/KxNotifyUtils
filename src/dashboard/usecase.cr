@@ -1,5 +1,6 @@
 require "log"
 require "./canvas"
+require "./icon"
 require "./models"
 require "./overlay_repository"
 require "./view"
@@ -30,6 +31,8 @@ module Dashboard
       @name : String,
       @canvas : -> Canvas?,
       @snapshot : -> Snapshot,
+      # タブのアイコンを描く先を作る。nil を返すと、アイコンは付けない。
+      @icon_canvas : -> Canvas? = -> { nil.as(Canvas?) },
     )
       @handle = nil.as(UInt64?)
       @drawn = nil.as(Snapshot?)
@@ -82,7 +85,20 @@ module Dashboard
       @handle = handle
       @drawn = nil
       Log.info { "ダッシュボードのタブを作った" }
+      draw_icon
       draw
+    end
+
+    # タブのアイコンを描いて渡す。タブを作るたびに 1 回だけ行う。
+    # 渡せなくてもタブは使えるので、失敗しても先へ進む。
+    private def draw_icon : Nil
+      canvas = @icon_canvas.call
+      return unless canvas
+
+      Icon.render(canvas)
+      unless @repository.set_thumbnail(canvas.rgba, canvas.width, canvas.height)
+        Log.warn { "ダッシュボードのタブのアイコンを渡せなかった" }
+      end
     end
 
     # 状態が変わっていれば描いて渡す。

@@ -15,6 +15,9 @@ module Dashboard
     # 画素（上の行から順の RGBA）を渡す。
     abstract def set_raw(handle : UInt64, pixels : Bytes, width : Int32, height : Int32) : Bool
 
+    # 直前に作ったタブのアイコン（上の行から順の RGBA）を渡す。SteamVR はタブの一覧にこれを並べる。
+    abstract def set_thumbnail(pixels : Bytes, width : Int32, height : Int32) : Bool
+
     # タブが表示されているか。
     abstract def visible?(handle : UInt64) : Bool
 

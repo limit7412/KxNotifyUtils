@@ -1,6 +1,7 @@
 require "log"
 require "./openvr_ffi"
 require "./overlay_repository"
+require "./texture_uploader"
 
 module Dashboard
   # すでに初期化してある OpenVR の接続を借りて、ダッシュボードのタブを出す実装。PC（Windows）版が使う。
@@ -19,8 +20,15 @@ module Dashboard
     # connected は、接続の持ち主が OpenVR を初期化できているかを返す。
     # session は、初期化し直すたびに変わる番号を返す。前の接続で受け取った FnTable を使い続けないために見る。
     # interface は、インターフェースの版の名前から FnTable を返す。SteamVR がその版を持たなければ null を返す。
-    def initialize(@connected : -> Bool, @session : -> Int64, @interface : String -> Void*)
+    #
+    # texture を渡すと、画面をテクスチャとして渡す。渡さなければ画素をそのまま渡す。
+    def initialize(
+      @connected : -> Bool, @session : -> Int64, @interface : String -> Void*,
+      @texture : TextureUploader? = nil,
+    )
       @overlay = Pointer(LibOpenVROverlay::IVROverlayFnTable).null
+      # 直前に作ったタブのアイコンのハンドル。タブを消すと SteamVR がアイコンも消す。
+      @thumbnail = LibOpenVROverlay::OVERLAY_HANDLE_INVALID
       @opened_session = 0_i64
       @unsupported_session = nil.as(Int64?)
     end
@@ -75,6 +83,7 @@ module Dashboard
 
       width = Proc(UInt64, Float32, Int32).new(@overlay.value.set_overlay_width_in_meters, Pointer(Void).null)
       check("SetOverlayWidthInMeters", width.call(main, width_m))
+      @thumbnail = thumbnail
       main
     end
 
@@ -83,14 +92,31 @@ module Dashboard
 
       Proc(UInt64, Int32).new(@overlay.value.hide_overlay, Pointer(Void).null).call(handle)
       Proc(UInt64, Int32).new(@overlay.value.destroy_overlay, Pointer(Void).null).call(handle)
+      @thumbnail = LibOpenVROverlay::OVERLAY_HANDLE_INVALID
     end
 
+    # 画面を渡す。
+    #
+    # 画素をそのまま渡す SetOverlayRaw は、渡し直すたびにタブが 1 フレームほど消える。
+    # PC 版の画面は計測値が変わるたびに描き直すので、そのままでは数秒おきにちらつく。
+    # そこで、同じテクスチャを書き換えて SetOverlayTexture で渡す。
+    # テクスチャを作れないときと、SteamVR が受け取らなかったときは、以後は画素をそのまま渡す。
     def set_raw(handle : UInt64, pixels : Bytes, width : Int32, height : Int32) : Bool
       return false unless opened?
       return false unless pixels.size == width * height * 4
+      return true if set_texture(handle, pixels, width, height)
 
       call = Proc(UInt64, Void*, UInt32, UInt32, UInt32, Int32).new(@overlay.value.set_overlay_raw, Pointer(Void).null)
       check("SetOverlayRaw", call.call(handle, pixels.to_unsafe.as(Void*), width.to_u32, height.to_u32, 4_u32))
+    end
+
+    def set_thumbnail(pixels : Bytes, width : Int32, height : Int32) : Bool
+      return false unless opened?
+      return false if @thumbnail == LibOpenVROverlay::OVERLAY_HANDLE_INVALID
+      return false unless pixels.size == width * height * 4
+
+      call = Proc(UInt64, Void*, UInt32, UInt32, UInt32, Int32).new(@overlay.value.set_overlay_raw, Pointer(Void).null)
+      check("SetOverlayRaw", call.call(@thumbnail, pixels.to_unsafe.as(Void*), width.to_u32, height.to_u32, 4_u32))
     end
 
     def visible?(handle : UInt64) : Bool
@@ -102,6 +128,24 @@ module Dashboard
     # 終了のイベントは接続の持ち主が読み、SteamVR へ答える。
     # ここでも読むと、持ち主が読むはずのイベントを先に取り出してしまう。
     def quit_requested? : Bool
+      false
+    end
+
+    private def set_texture(handle : UInt64, pixels : Bytes, width : Int32, height : Int32) : Bool
+      uploader = @texture
+      return false unless uploader
+
+      if resource = uploader.upload(pixels, width, height)
+        texture = LibOpenVROverlay::Texture.new(
+          handle: resource, type: LibOpenVROverlay::TEXTURE_TYPE_DIRECTX, color_space: LibOpenVROverlay::COLOR_SPACE_GAMMA)
+        call = Proc(UInt64, LibOpenVROverlay::Texture*, Int32).new(@overlay.value.set_overlay_texture, Pointer(Void).null)
+        error = call.call(handle, pointerof(texture))
+        return true if error == LibOpenVROverlay::ERROR_NONE
+        Log.warn { "SetOverlayTexture が失敗した (#{error})。以後は画素をそのまま渡す" }
+      else
+        Log.warn { "テクスチャを用意できなかった。以後は画素をそのまま渡す" }
+      end
+      @texture = nil
       false
     end
 
