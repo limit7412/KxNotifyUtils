@@ -111,6 +111,18 @@ try {
     $rc = $rc -replace '(?m)^([ \t]*VALUE "FileVersion", ").*$', ('${1}' + $Version + '\0"')
     $rc = $rc -replace '(?m)^([ \t]*VALUE "ProductVersion", ").*$', ('${1}' + $Version + '\0"')
 
+    # プレリリース（-testN）では、地と印の色を入れ替えたアイコンを埋める。
+    # 安定版と並べて入れているときに、トレイとタスクバーで見分けられる。
+    # ダッシュボードのタブのアイコンは、本体が同じ規則（Dashboard::Icon.inverted?）で描き分ける。
+    if ($Version -like "*-test*") {
+      # 行末は見ない。改行が CRLF のチェックアウトでは、$ が \r の手前に合わない。
+      $rc = $rc -replace '(?m)^1 ICON "kxnotifyutils\.ico"', '1 ICON "kxnotifyutils-test.ico"'
+      # 行の書き方が変わって置き換わらなかったら、安定版と同じアイコンのまま出てしまう。黙って進めない。
+      if ($rc -notmatch '(?m)^1 ICON "kxnotifyutils-test\.ico"') {
+        throw "res/kxnotifyutils.rc のアイコンの行を、プレリリースのアイコンへ書き換えられなかった"
+      }
+    }
+
     # BOM を付けずに書き戻す。Set-Content の既定は PowerShell の版で変わる。
     [System.IO.File]::WriteAllText(
       (Join-Path $PWD $resourceScript), $rc, (New-Object System.Text.UTF8Encoding $false))

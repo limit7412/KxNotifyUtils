@@ -14,7 +14,7 @@
 # 出力先を省くと tmp/dashboard-preview に書く。ファイル名は <言語>-<版>-<場面>.png である。
 # 設定のページは、場面の名前を settings-<タブの名前> にして書く。1 画面に収まらないタブは、2 枚目から -<何枚目か> を付ける。
 # 通知の内容のページは <言語>-detail.png と <言語>-detail-long.png に書く。
-# タブのアイコンは icon.png に書く。
+# タブのアイコンは icon.png に、プレリリースの版の色のものは icon-test.png に書く。
 require "file_utils"
 require "../src/runtime/i18n"
 require "../src/dashboard/frame_presenter"
@@ -212,9 +212,11 @@ Runtime::I18n::LOCALES.each_key do |code|
   end
 end
 
-# タブのアイコン。言語に依らない。
-icon = preview_canvas(Dashboard::Icon::SIZE, Dashboard::Icon::SIZE)
-Dashboard::Icon.render(icon)
-icon_path = File.join(output, "icon.png")
-abort "#{icon_path} へ書けなかった" unless icon.write_png(icon_path)
-puts icon_path
+# タブのアイコン。言語に依らない。プレリリースの版では地と印の色が入れ替わる。
+{"icon.png" => false, "icon-test.png" => true}.each do |name, inverted|
+  icon = preview_canvas(Dashboard::Icon::SIZE, Dashboard::Icon::SIZE)
+  Dashboard::Icon.render(icon, inverted)
+  icon_path = File.join(output, name)
+  abort "#{icon_path} へ書けなかった" unless icon.write_png(icon_path)
+  puts icon_path
+end

@@ -459,6 +459,7 @@ module KxNotifyUtilsFrame
         -> { Dashboard::CairoCanvas.create(Dashboard::Icon::SIZE, Dashboard::Icon::SIZE).as(Dashboard::Canvas?) },
         change,
         input,
+        icon_inverted: Dashboard::Icon.inverted?(VERSION),
       )
     end
 

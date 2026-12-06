@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""アプリケーションアイコン res/kxnotifyutils.ico を生成する。
+"""アプリケーションアイコン res/kxnotifyutils.ico と res/kxnotifyutils-test.ico を生成する。
+
+後者はプレリリース（版の名前に -test が付く版）のもので、地と印の色を入れ替えてある。
+どちらを実行ファイルへ埋めるかは scripts/build.ps1 が版の名前から決める。
 
 外部ライブラリを使わずに PNG を組み立て、PNG 形式のエントリを持つ ICO として書き出す。
 Windows Vista 以降は PNG エントリの ICO を読めるため、この形式で足りる。
@@ -13,8 +16,8 @@ SIZES = [16, 24, 32, 48, 64, 128, 256]
 
 # 地と印の色、余白と丸み、線の太さは、ダッシュボードのタブのアイコン（src/dashboard/icon.cr）と揃える。
 # どちらも KxFrameControllerManager のタブのアイコンと同じ値である。
-BACKGROUND = (0x1F, 0x23, 0x2B, 0xFF)
-GLYPH = (0x5A, 0xA9, 0xFF, 0xFF)
+PANEL = (0x1F, 0x23, 0x2B, 0xFF)
+ACCENT = (0x5A, 0xA9, 0xFF, 0xFF)
 
 SS = 4  # スーパーサンプリングの倍率
 
@@ -61,13 +64,18 @@ def on_segment(x, y, x1, y1, x2, y2, half):
 
 
 def bell(px, py, size):
-    """ベルの形。丸い頭と裾の広がる両側の線、受け皿、つまみ、振り子を同じ太さの線で描く。"""
+    """ベルの形。丸い頭と裾の広がる胴を塗り、輪郭、受け皿、つまみ、振り子を同じ太さの線で描く。"""
     x = (px - size / 2) / size
     y = (py - size / 2) / size
     stroke = SMALL_STROKE if size <= SMALL_SIZE else STROKE
     half = stroke / 2
 
-    # 丸い頭。上半分の円弧である。
+    # 釣鐘の中。丸い頭の円と、下へ行くほど広がる胴である。
+    if math.hypot(x, y - DOME_Y) <= DOME_RADIUS:
+        return True
+    if DOME_Y <= y <= RIM_Y and abs(x) <= DOME_RADIUS + FLARE * (y - DOME_Y) / (RIM_Y - DOME_Y):
+        return True
+    # 丸い頭の輪郭。上半分の円弧である。
     if y <= DOME_Y and abs(math.hypot(x, y - DOME_Y) - DOME_RADIUS) <= half:
         return True
     # 両側の線
@@ -88,7 +96,8 @@ def bell(px, py, size):
     return False
 
 
-def render(size):
+def render(size, inverted):
+    background, mark = (ACCENT, PANEL) if inverted else (PANEL, ACCENT)
     pixels = [[(0, 0, 0, 0) for _ in range(size)] for _ in range(size)]
     inset = size * INSET
     side = size - inset * 2
@@ -110,9 +119,9 @@ def render(size):
             if inside == 0:
                 continue
 
-            base = BACKGROUND
+            base = background
             if glyph:
-                base = blend(base, GLYPH[:3] + (int(255 * glyph / total),))
+                base = blend(base, mark[:3] + (int(255 * glyph / total),))
             pixels[py][px] = base[:3] + (int(255 * inside / total),)
     return pixels
 
@@ -138,8 +147,8 @@ def to_png(pixels):
     )
 
 
-def main():
-    images = [(size, to_png(render(size))) for size in SIZES]
+def write_ico(path, inverted):
+    images = [(size, to_png(render(size, inverted))) for size in SIZES]
 
     out = bytearray(struct.pack("<HHH", 0, 1, len(images)))
     offset = 6 + 16 * len(images)
@@ -151,9 +160,14 @@ def main():
     for _, data in images:
         out += data
 
-    with open("res/kxnotifyutils.ico", "wb") as handle:
+    with open(path, "wb") as handle:
         handle.write(bytes(out))
-    print("wrote res/kxnotifyutils.ico (%d bytes)" % len(out))
+    print("wrote %s (%d bytes)" % (path, len(out)))
+
+
+def main():
+    write_ico("res/kxnotifyutils.ico", False)
+    write_ico("res/kxnotifyutils-test.ico", True)
 
 
 if __name__ == "__main__":
