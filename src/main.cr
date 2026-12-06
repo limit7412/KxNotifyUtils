@@ -1546,6 +1546,8 @@ module KxNotifyUtils
             Runtime::HistoryRows.app_label(entry),
             Runtime::HistoryRows.single_line(entry.title),
             entry.outcome.delivered?,
+            entry.body,
+            entry.id,
           )
         end,
       )

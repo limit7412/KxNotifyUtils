@@ -39,7 +39,8 @@ module Dashboard
   end
 
   # PC 版が中継した通知 1 件。
-  record PcRecent, at : Time, app : String, title : String, delivered : Bool
+  # body は本文、id は履歴の中で通知を見分ける番号である。番号が 0 の通知は、内容のページを開けない。
+  record PcRecent, at : Time, app : String, title : String, delivered : Bool, body : String = "", id : Int64 = 0_i64
 
   # PC 版の状態を、画面へ出す内容へ直す。
   #
@@ -99,7 +100,9 @@ module Dashboard
 
     # 通知先が受け取らなかった通知は、アプリ名の色を変えて見分けられるようにする。
     private def row(entry : PcRecent) : Row
-      Row.new(entry.at, entry.app, entry.delivered ? Tone::Accent : Tone::Ng, entry.title)
+      Row.new(
+        entry.at, entry.app, entry.delivered ? Tone::Accent : Tone::Ng, entry.title,
+        entry.id.zero? ? "" : entry.id.to_s, entry.body)
     end
   end
 end

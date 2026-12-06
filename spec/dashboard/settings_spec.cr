@@ -3,6 +3,7 @@ require "../../src/dashboard/frame_presenter"
 require "../../src/dashboard/shared_openvr_overlay"
 require "../../src/dashboard/usecase"
 require "../../src/frame/dashboard_settings"
+require "../../src/frame_relay/models"
 require "../../src/runtime/i18n"
 
 # 描いた文字を記録するだけの Canvas。抽象メソッドの既定値の書き方を合わせるため、同じモジュールの中に置く。
@@ -992,5 +993,164 @@ describe "設定のページの進め方" do
 
     usecase.page.status?.should be_true
     changes.should be_empty
+  end
+end
+
+private def detail_rows
+  at = Time.local(2026, 12, 6, 21, 34, 0)
+  [
+    Dashboard::Row.new(at, "Discord", Dashboard::Tone::Accent, "新しいメッセージ", "12", "こんにちは。\n明日の件です。"),
+    Dashboard::Row.new(at, "VRChat", Dashboard::Tone::Ng, "フレンドがオンライン", "11", ""),
+    Dashboard::Row.new(at, "PC", Dashboard::Tone::Accent, "番号の無い通知"),
+  ]
+end
+
+private def detail_snapshot(rows = detail_rows)
+  Dashboard::Snapshot.new(version: "1.2.3", cards: [] of Dashboard::Card, note: "", rows: rows)
+end
+
+describe "通知の内容のページ" do
+  before_each { Runtime::I18n.locale = "ja" }
+
+  it "一覧の行は、名前のある通知だけ押せる" do
+    hits = settings_view.render(Dashboard::SettingsSpecCanvas.new, detail_snapshot)
+    hits.map(&.action).should eq ["row:12", "row:11"]
+  end
+
+  it "件名と本文を折り返してすべて出し、戻るボタンを置く" do
+    canvas = Dashboard::SettingsSpecCanvas.new
+    row = detail_rows[0].copy_with(body: "あ" * 150 + "\n最後の行")
+    hits = settings_view.render(canvas, detail_snapshot, Dashboard::Page::Detail, detail: row)
+
+    hits.map(&.action).should eq [Dashboard::View::ACTION_CLOSE_DETAIL]
+    canvas.texts.should contain "通知の内容"
+    canvas.texts.should contain "21:34"
+    canvas.texts.should contain "Discord"
+    canvas.texts.should contain "新しいメッセージ"
+    canvas.texts.should contain "最後の行"
+    canvas.texts.select(&.starts_with?("あ")).join.should eq "あ" * 150
+  end
+
+  it "本文が無い通知では、無いことを出す" do
+    canvas = Dashboard::SettingsSpecCanvas.new
+    settings_view.render(canvas, detail_snapshot, Dashboard::Page::Detail, detail: detail_rows[1])
+    canvas.texts.should contain Runtime::I18n.t("dashboard.detail.no_body")
+  end
+
+  it "1 画面に収まらない本文は枚に分け、すべての行をどこかの枚に出す" do
+    view = settings_view
+    body = Array.new(40) { |index| "行 #{index}" }.join("\n")
+    row = detail_rows[0].copy_with(body: body)
+    sheets = view.detail_sheet_count(Dashboard::SettingsSpecCanvas.new, row)
+    sheets.should be > 1
+
+    seen = [] of String
+    sheets.times do |index|
+      canvas = Dashboard::SettingsSpecCanvas.new
+      hits = view.render(canvas, detail_snapshot, Dashboard::Page::Detail, nil, index, "", row)
+      seen.concat(canvas.texts.select(&.starts_with?("行 ")))
+      hits.any?(&.action.==("scroll:#{index - 1}")).should eq(index > 0)
+      hits.any?(&.action.==("scroll:#{index + 1}")).should eq(index < sheets - 1)
+      hits.each { |hit| (hit.y >= 0 && hit.y + hit.h <= Dashboard::View::HEIGHT).should be_true }
+    end
+    seen.should eq body.lines
+  end
+
+  it "開く通知を渡されなければ、状態のページを出す" do
+    hits = settings_view.render(Dashboard::SettingsSpecCanvas.new, detail_snapshot, Dashboard::Page::Detail)
+    hits.map(&.action).should contain "row:12"
+  end
+
+  it "行を押すと内容のページへ移り、戻るボタンで一覧へ戻る" do
+    overlay = PointerOverlay.new
+    usecase = Dashboard::Usecase.new(overlay, settings_view, "KxNotifyUtils",
+      -> { Dashboard::SettingsSpecCanvas.new.as(Dashboard::Canvas?) }, -> { detail_snapshot })
+    now = Time.instant
+    usecase.tick(now)
+    frames = overlay.frames
+
+    status = settings_view.render(Dashboard::SettingsSpecCanvas.new, detail_snapshot)
+    overlay.pending << center(hit_for(status, "row:11"))
+    usecase.tick(now + 100.milliseconds)
+    usecase.page.detail?.should be_true
+    usecase.detail.try(&.title).should eq "フレンドがオンライン"
+    overlay.frames.should eq frames + 1
+
+    page = settings_view.render(Dashboard::SettingsSpecCanvas.new, detail_snapshot, Dashboard::Page::Detail, detail: detail_rows[1])
+    overlay.pending << center(hit_for(page, Dashboard::View::ACTION_CLOSE_DETAIL))
+    usecase.tick(now + 200.milliseconds)
+    usecase.page.status?.should be_true
+    usecase.detail.should be_nil
+    overlay.frames.should eq frames + 2
+  end
+
+  it "開いている通知が一覧から流れて消えても、内容を出し続ける" do
+    canvases = [] of Dashboard::SettingsSpecCanvas
+    rows = detail_rows
+    usecase = Dashboard::Usecase.new(PointerOverlay.new, settings_view, "KxNotifyUtils",
+      -> { canvas = Dashboard::SettingsSpecCanvas.new; canvases << canvas; canvas.as(Dashboard::Canvas?) },
+      -> { detail_snapshot(rows) })
+    now = Time.instant
+    usecase.tick(now)
+    usecase.act("row:12")
+
+    rows = [Dashboard::Row.new(Time.local, "Slack", Dashboard::Tone::Accent, "別の通知", "13", "")]
+    usecase.tick(now + 2.seconds)
+    usecase.page.detail?.should be_true
+    canvases.last.texts.should contain "新しいメッセージ"
+    canvases.last.texts.should_not contain "別の通知"
+  end
+
+  it "一覧に無い名前と、空の名前では何もしない" do
+    usecase = Dashboard::Usecase.new(PointerOverlay.new, settings_view, "KxNotifyUtils",
+      -> { Dashboard::SettingsSpecCanvas.new.as(Dashboard::Canvas?) }, -> { detail_snapshot })
+    usecase.tick
+    usecase.act("row:999")
+    usecase.act("row:")
+    usecase.page.status?.should be_true
+  end
+
+  it "本文の枚を送れる。開き直すと先頭の枚から出す" do
+    usecase = Dashboard::Usecase.new(PointerOverlay.new, settings_view, "KxNotifyUtils",
+      -> { Dashboard::SettingsSpecCanvas.new.as(Dashboard::Canvas?) }, -> { detail_snapshot })
+    usecase.tick
+    usecase.act("row:12")
+    usecase.act("scroll:1")
+    usecase.scroll.should eq 1
+    usecase.act(Dashboard::View::ACTION_CLOSE_DETAIL)
+    usecase.act("row:11")
+    usecase.scroll.should eq 0
+  end
+end
+
+describe "直近の通知の内容" do
+  before_each { Runtime::I18n.locale = "ja" }
+
+  it "Frame 版は、通知ごとに番号を振り、本文を行へ載せる" do
+    recent = Dashboard::Recent.new
+    recent.add("一つ目", Dashboard::RecentEntry::Origin::Pc, body: "PC から来た本文")
+    recent.add("二つ目", Dashboard::RecentEntry::Origin::Frame, label: "KxNotifyUtils", body: "Frame の本文")
+    state = Dashboard::FrameState.new(
+      version: "1", xsoverlay_connected: true, notifying: Dashboard::FrameState::Notifying::Running,
+      relay_enabled: true, relay_port: 1, pc_clients: 0,
+      battery: nil, suppressing: false, recent: recent.entries.dup)
+    rows = Dashboard::FramePresenter.new(settings_translate).snapshot(state).rows
+
+    rows.map(&.body).should eq ["Frame の本文", "PC から来た本文"]
+    rows.map(&.key).uniq.size.should eq 2
+    rows.none?(&.key.empty?).should be_true
+  end
+
+  it "中継のメッセージから、件名と本文を取り出す" do
+    data = {"title" => "件名", "content" => "本文"}.to_json
+    text = {"sender" => "x", "target" => "xsoverlay", "command" => FrameRelay::NOTIFICATION_COMMAND, "jsonData" => data}.to_json
+    FrameRelay::Filter.notification(text).should eq({"件名", "本文"})
+
+    data = {"title" => "件名だけ"}.to_json
+    text = {"command" => FrameRelay::NOTIFICATION_COMMAND, "jsonData" => data}.to_json
+    FrameRelay::Filter.notification(text).should eq({"件名だけ", ""})
+    FrameRelay::Filter.notification_title(text).should eq "件名だけ"
+    FrameRelay::Filter.notification(%({"command": "Other"})).should be_nil
+    FrameRelay::Filter.notification("{ broken").should be_nil
   end
 end

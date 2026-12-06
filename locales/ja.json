@@ -43,6 +43,8 @@
   "dashboard.battery.discharging": "{percent}%",
   "dashboard.recent.title": "直近の通知",
   "dashboard.recent.empty": "通知はまだありません。",
+  "dashboard.detail.title": "通知の内容",
+  "dashboard.detail.no_body": "本文はありません。",
   "dashboard.recent.suppressing": "障害検知の通知は PC 版に任せています",
   "dashboard.recent.origin_pc": "PC",
   "dashboard.recent.origin_frame": "Frame",

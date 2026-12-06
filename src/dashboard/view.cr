@@ -69,20 +69,26 @@ module Dashboard
     end
 
     # tab は設定のページで開くタブの名前である。無いか、その名前のタブが無ければ、先頭のタブを開く。
-    # scroll は、そのタブの何枚目を出すか（0 から）、notice は下の帯へ出す文である。
+    # scroll は、そのタブ（内容のページでは本文）の何枚目を出すか（0 から）、notice は下の帯へ出す文である。
+    # detail は、内容のページに出す通知である。
     def render(
       canvas : Canvas, snapshot : Snapshot, page : Page = Page::Status, tab : String? = nil,
-      scroll : Int32 = 0, notice : String = "",
+      scroll : Int32 = 0, notice : String = "", detail : Row? = nil,
     ) : Array(Hit)
       canvas.clear(BACKGROUND)
       hits = [] of Hit
+      # 内容のページは、開いた通知を渡されたときだけ出す。
+      if page.detail? && detail
+        detail_page(canvas, detail, hits, scroll)
+        return hits
+      end
       # 設定の項目が無いのに設定のページを頼まれたら、状態のページを出す。戻るボタンしか無い画面になる。
       if page.settings? && !snapshot.settings.empty?
         settings_page(canvas, snapshot, hits, tab, scroll, notice)
       else
         header(canvas, snapshot, hits)
         cards(canvas, snapshot)
-        recent(canvas, snapshot)
+        recent(canvas, snapshot, hits)
       end
       hits
     end
@@ -126,7 +132,7 @@ module Dashboard
       canvas.text(x + 40.0, CARD_TOP + 62.0, text, size, TEXT)
     end
 
-    private def recent(canvas : Canvas, snapshot : Snapshot) : Nil
+    private def recent(canvas : Canvas, snapshot : Snapshot, hits : Array(Hit)) : Nil
       canvas.text(MARGIN, RECENT_TOP, t("dashboard.recent.title"), HEADING_SIZE, TEXT, bold: true)
       unless snapshot.note.empty?
         canvas.text(WIDTH - MARGIN, RECENT_TOP, snapshot.note, SMALL_SIZE, MUTED, align: Align::Right)
@@ -153,6 +159,8 @@ module Dashboard
         canvas.text(MARGIN + 100.0, y + ROW_H / 2, label, label_size, color(row.label_tone))
         text, size = fit(canvas, row.title, BODY_SIZE, WIDTH - MARGIN - title_left - 18.0)
         canvas.text(title_left, y + ROW_H / 2, text, size, TEXT)
+        # 行のどこを押しても、その通知の内容を開く。
+        hits << Hit.new(MARGIN, y, WIDTH - MARGIN * 2, ROW_H, "#{ACTION_ROW_PREFIX}#{row.key}") unless row.key.empty?
       end
     end
 
@@ -194,3 +202,4 @@ module Dashboard
 end
 
 require "./view_settings"
+require "./view_detail"

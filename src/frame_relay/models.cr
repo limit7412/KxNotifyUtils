@@ -77,13 +77,23 @@ module FrameRelay
     # 通知のメッセージなら、その件名を返す。Frame 版のダッシュボードが直近の通知として出す。
     # 件名は jsonData（JSON を文字列にしたもの）の中にある。
     def self.notification_title(text : String) : String?
+      notification(text).try(&.first)
+    end
+
+    # 通知のメッセージなら、その件名と本文を返す。本文が無ければ空にする。
+    # Frame 版のダッシュボードが、直近の通知とその内容として出す。
+    def self.notification(text : String) : {String, String}?
       envelope = JSON.parse(text)
       return nil unless envelope["command"]?.try(&.as_s?) == NOTIFICATION_COMMAND
 
       data = envelope["jsonData"]?.try(&.as_s?)
       return nil unless data
 
-      JSON.parse(data)["title"]?.try(&.as_s?)
+      fields = JSON.parse(data)
+      title = fields["title"]?.try(&.as_s?)
+      return nil unless title
+
+      {title, fields["content"]?.try(&.as_s?) || ""}
     rescue JSON::Error | TypeCastError
       nil
     end

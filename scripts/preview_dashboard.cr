@@ -13,6 +13,7 @@
 #
 # 出力先を省くと tmp/dashboard-preview に書く。ファイル名は <言語>-<版>-<場面>.png である。
 # 設定のページは、場面の名前を settings-<タブの名前> にして書く。1 画面に収まらないタブは、2 枚目から -<何枚目か> を付ける。
+# 通知の内容のページは <言語>-detail.png と <言語>-detail-long.png に書く。
 # タブのアイコンは icon.png に書く。
 require "file_utils"
 require "../src/runtime/i18n"
@@ -194,6 +195,19 @@ Runtime::I18n::LOCALES.each_key do |code|
         puts path
       end
     end
+  end
+  # 通知の内容のページ。一覧の行を押すと開く。短い本文と、枚を送る長さの本文を描く。
+  {
+    "detail"      => "明日の集会は 21 時からです。\nワールドはいつもの場所で、インスタンスは Friends+ で立てます。",
+    "detail-long" => Array.new(24) { |index| "#{index + 1} 行目。長い本文は折り返し、1 画面に収まらなければ下のボタンで枚を送ります。" }.join("\n"),
+  }.each do |name, body|
+    row = Dashboard::Row.new(at, "Discord", Dashboard::Tone::Accent, "新しいメッセージが届きました", "1", body)
+    snapshot = pc_presenter.snapshot(pc_scenes["connected"])
+    canvas = preview_canvas
+    view.render(canvas, snapshot, Dashboard::Page::Detail, detail: row)
+    path = File.join(output, "#{code}-#{name}.png")
+    abort "#{path} へ書けなかった" unless canvas.write_png(path)
+    puts path
   end
 end
 

@@ -43,6 +43,8 @@
   "dashboard.battery.discharging": "{percent}%",
   "dashboard.recent.title": "Recent notifications",
   "dashboard.recent.empty": "No notifications yet.",
+  "dashboard.detail.title": "Notification",
+  "dashboard.detail.no_body": "No body text.",
   "dashboard.recent.suppressing": "Service status notifications are left to the PC",
   "dashboard.recent.origin_pc": "PC",
   "dashboard.recent.origin_frame": "Frame",
