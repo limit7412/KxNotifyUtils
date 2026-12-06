@@ -259,8 +259,7 @@ module KxNotifyUtilsFrame
       # systemctl stop を呼ばないのは、ユニットを経ずに `run` を起動した場合にも同じように終えるためである。
       hooks.on_quit = -> do
         Log.info { "設定画面から常駐を終える" }
-        @stop.send(nil) rescue nil
-        nil
+        request_stop
       end
       hooks.on_send_test = ->(resolved : ::Config::Resolved) do
         core.relay.send_test(
@@ -472,8 +471,19 @@ module KxNotifyUtilsFrame
 
     # 終了のシグナルを受ける。systemd は止めるときに SIGTERM を送る。
     private def trap_signals : Nil
-      Signal::INT.trap { @stop.send(nil) rescue nil }
-      Signal::TERM.trap { @stop.send(nil) rescue nil }
+      Signal::INT.trap { request_stop }
+      Signal::TERM.trap { request_stop }
+    end
+
+    # 終了を頼む。何度頼まれても待たない。
+    #
+    # 頼みは 1 つ溜まっていれば足りる。溜まっているところへ送ると、受け取られるまで送る側が止まる。
+    # 設定画面の終了は主ループの中から頼むので、そこで止まると受け取る者がいなくなり、常駐が固まる。
+    private def request_stop : Nil
+      select
+      when @stop.send(nil)
+      else
+      end
     end
 
     # 1 拍ぶん待ち、その間に終了を頼まれたかを返す。
