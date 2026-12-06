@@ -25,6 +25,7 @@ src/
   main.cr                          composition root（build_sources / build_sinks / 依存注入）
   notify/                          中立ドメイン（他コンテキストに依存しない）
     models.cr                        Incoming、Message、Icon、DisplayHints
+    history.cr                       中継した通知の直近の履歴（メモリにだけ持つ）
     repository.cr                    SourceRepository、PostRepository、IconRepository、MessageBuilder、SleepGate
     usecase.cr                       中継の 1 周期（フィルタ、ルール解決、fan-out）
     template_message_builder.cr      各ソースが継承する共通の整形（テンプレート、表示時間、アイコン）
@@ -80,6 +81,8 @@ src/
     win32.cr                         Win32 API の宣言
     tray.cr                          トレイアイコンとメニュー
     settings_window.cr               libui-ng による設定編集ウィンドウ
+    history_window.cr                libui-ng による通知履歴のウィンドウ
+    history_rows.cr                  履歴の 1 件を、一覧と全文の文字列へ直す
     scheduler.cr                     ポーリングと終了イベントの確認
   error/
     usecase.cr                       例外のログ記録とトレイ通知
@@ -140,6 +143,12 @@ Windows の通知では `id` の集合を比べるが、ログファイルを読
 
 あるシンクの送信が失敗しても他のシンクへの送信は続け、失敗はシンクごとにログへ残す。
 送信できなかった通知はキューに溜めず破棄する。
+
+fan-out まで進んだ通知は、送信の結果とともに `Notify::History` へ記録する。
+履歴は直近 20 件をメモリに持つだけで、ファイルへは書かない。
+通知の本文はログにも残さない約束であり、履歴をファイルへ書くと同じ内容がディスクに残るためである。
+記録するのは整形前の件名と本文である。整形後の本文は `max_body_length` で切り詰められており、読み直す用途に足りない。
+フィルタで除外した通知、一時停止や睡眠で破棄した通知、テスト通知は記録しない。
 
 ## スレッドとファイバ
 
