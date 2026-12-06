@@ -2,7 +2,10 @@ require "./models"
 
 module Dashboard
   # 直近の通知 1 件。
-  record RecentEntry, at : Time, title : String, origin : Origin do
+  #
+  # label は通知を出したアプリの名前で、PC 版から中継したものでは空にする。
+  # delivered は XSOverlay が受け取ったかを表す。
+  record RecentEntry, at : Time, title : String, origin : Origin, label : String = "", delivered : Bool = true do
     # どこで出た通知か。
     enum Origin
       # PC 版から中継したもの。
@@ -20,8 +23,10 @@ module Dashboard
     # 変わるたびに進む番号。
     getter revision = 0_i64
 
-    def add(title : String, origin : RecentEntry::Origin, at : Time = Time.local) : Nil
-      @entries.unshift(RecentEntry.new(at, title, origin))
+    def add(
+      title : String, origin : RecentEntry::Origin, at : Time = Time.local, label : String = "", delivered : Bool = true,
+    ) : Nil
+      @entries.unshift(RecentEntry.new(at, title, origin, label, delivered))
       @entries.pop if @entries.size > CAPACITY
       @revision += 1
     end
@@ -35,7 +40,9 @@ module Dashboard
     version : String,
     # Frame の XSOverlay へ接続できているか。
     xsoverlay_connected : Bool,
-    # 中継を動かしているか。
+    # Frame 版の通知元を、いま送っているか。
+    notifying : Notifying,
+    # PC 版からの中継を動かしているか。
     relay_enabled : Bool,
     relay_port : Int32,
     # 中継につないでいる PC 版の数。
@@ -44,11 +51,19 @@ module Dashboard
     battery : BatteryStatus?,
     # PC 版がつないでいる間、Frame 版が自分では出さない通知元があるか。
     suppressing : Bool,
-    recent : Array(RecentEntry)
+    recent : Array(RecentEntry) do
+    enum Notifying
+      Running
+      # ダッシュボードから一時停止している。
+      Paused
+      # 睡眠時の停止で止めている。
+      Sleeping
+    end
+  end
 
   # Frame 版の状態を、画面へ出す内容へ直す。
   #
-  # 札は XSOverlay、PC 版からの中継、バッテリーの順に並べる。
+  # 札は XSOverlay、通知の中継、PC 版からの中継、バッテリーの順に並べる。
   # 文字は translate を通して引き、言語の扱いは呼び出し側に任せる。
   class FramePresenter
     def initialize(@translate : Proc(String, Hash(String, String), String))
@@ -57,7 +72,7 @@ module Dashboard
     def snapshot(state : FrameState) : Snapshot
       Snapshot.new(
         version: state.version,
-        cards: [xsoverlay(state), pc(state), battery(state)],
+        cards: [xsoverlay(state), notifying(state), pc(state), battery(state)],
         note: state.suppressing ? t("dashboard.recent.suppressing") : "",
         rows: state.recent.map { |entry| row(entry) },
       )
@@ -71,6 +86,16 @@ module Dashboard
       title = t("dashboard.xsoverlay.title")
       return Card.new(title, t("dashboard.xsoverlay.connected"), Tone::Ok) if state.xsoverlay_connected
       Card.new(title, t("dashboard.xsoverlay.disconnected"), Tone::Ng)
+    end
+
+    # Frame 版の通知元を送っているか。文言は PC 版の「通知の中継」の札と同じものを使う。
+    private def notifying(state : FrameState) : Card
+      title = t("dashboard.relay.title")
+      case state.notifying
+      in .running?  then Card.new(title, t("dashboard.relay.running"), Tone::Ok)
+      in .paused?   then Card.new(title, t("dashboard.relay.paused"), Tone::Warn)
+      in .sleeping? then Card.new(title, t("dashboard.relay.sleeping"), Tone::Warn)
+      end
     end
 
     private def pc(state : FrameState) : Card
@@ -103,7 +128,9 @@ module Dashboard
       if entry.origin.pc?
         Row.new(entry.at, t("dashboard.recent.origin_pc"), Tone::Accent, entry.title)
       else
-        Row.new(entry.at, t("dashboard.recent.origin_frame"), Tone::Warn, entry.title)
+        # Frame の中で出た通知は、PC 版の画面と同じく、アプリの名前と届いたかどうかを出す。
+        label = entry.label.empty? ? t("dashboard.recent.origin_frame") : entry.label
+        Row.new(entry.at, label, entry.delivered ? Tone::Accent : Tone::Ng, entry.title)
       end
     end
   end

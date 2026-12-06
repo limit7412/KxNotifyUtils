@@ -63,6 +63,105 @@ describe Frame::Config do
     config.validate.should contain("battery.low_percent と battery.critical_percent は 1 から 99 で指定する")
   end
 
+  it "通知の扱いを決める項目は、Windows 版と同じ検証を通す" do
+    config = Frame::Config.new
+    config.defaults.opacity = 1.5
+    config.rules << Config::Rule.new("")
+    config.sleep.schedule.start_time = "25:00"
+    config.log_level = "loud"
+    config.language = "fr"
+    config.service_status.polling_interval_s = 1
+    errors = config.validate
+
+    errors.any?(&.includes?("opacity")).should be_true
+    errors.any?(&.includes?("match_app_id")).should be_true
+    errors.any?(&.includes?("sleep.schedule.start")).should be_true
+    errors.any?(&.includes?("log_level")).should be_true
+    errors.any?(&.includes?("language")).should be_true
+    errors.any?(&.includes?("polling_interval_s")).should be_true
+  end
+
+  it "通知の扱いを決める項目を、Windows 版の設定の形へ写す" do
+    config = Frame::Config.new
+    config.filter.apps = ["org.kde.spectacle"]
+    config.defaults.timeout = 3.0
+    rule = Config::Rule.new("vesktop")
+    rule.sound = "warning"
+    config.rules << rule
+    config.sleep.schedule.enabled = true
+    config.sleep.manual_duration_h = 4
+    root = config.to_root
+
+    root.filter.allow?("org.kde.spectacle").should be_false
+    root.resolve_rule("vesktop").sound.should eq "warning"
+    root.resolve_rule("other").timeout.should eq 3.0
+    root.sleep.schedule.enabled.should be_true
+    root.sleep.manual_duration_h.should eq 4
+    root.sleep.oyasumivr.enabled.should be_false
+    # 写しなので、書き換えても元の設定は変わらない。
+    root.filter.apps.clear
+    config.filter.apps.should eq ["org.kde.spectacle"]
+  end
+
+  it "前の版の設定ファイルを、そのまま読める" do
+    with_directory do |directory|
+      path = File.join(directory, "frame.json")
+      File.write(path, <<-JSON)
+        {
+          "relay": {"enabled": true, "port": 42071, "token": "abcdefghijklmnop", "advertise": true},
+          "xsoverlay": {"websocket_port": 42070},
+          "update": {"auto_update": true, "channel": "stable"},
+          "battery": {"enabled": true, "low_percent": 25, "critical_percent": 10},
+          "service_status": {"enabled": false},
+          "dashboard": {"enabled": true, "openvr_library_path": ""},
+          "log_level": "info"
+        }
+        JSON
+
+      config = Frame::Config.load(path)
+      config.battery.low_percent.should eq 25
+      config.service_status.enabled.should be_false
+      config.service_status.service_enabled?("vrchat").should be_true
+      config.desktop.enabled.should be_true
+      config.rules.should be_empty
+      config.language.should eq "auto"
+    end
+  end
+
+  it "画面で変えた項目だけを、設定ファイルの内容へ載せる" do
+    base = Frame::Config.new
+    updated = base.copy
+    updated.battery.low_percent = 35
+    updated.filter.apps = ["a"]
+    rule = Config::Rule.new("vesktop")
+    rule.timeout = 4.0
+    updated.rules << rule
+    # 設定ファイルは、常駐が起動したあとに手で書き換えられている。
+    disk = base.copy
+    disk.relay.port = 50000
+    disk.battery.critical_percent = 5
+    disk.filter.mode = Config::FilterMode::Whitelist
+
+    merged = Frame::Config.merge(base, updated, disk)
+    merged.battery.low_percent.should eq 35
+    merged.battery.critical_percent.should eq 5
+    merged.relay.port.should eq 50000
+    merged.filter.mode.should eq Config::FilterMode::Whitelist
+    merged.filter.apps.should eq ["a"]
+    merged.rules.map(&.match_app_id).should eq ["vesktop"]
+  end
+
+  it "アプリ別ルールの上書きをやめた項目は、設定ファイルからも外す" do
+    base = Frame::Config.new
+    rule = Config::Rule.new("vesktop")
+    rule.timeout = 4.0
+    base.rules << rule
+    updated = base.copy
+    updated.rules[0].timeout = nil
+
+    Frame::Config.merge(base, updated, base.copy).rules[0].timeout.should be_nil
+  end
+
   it "書かれていない項目は既定値になる" do
     with_directory do |directory|
       path = File.join(directory, "frame.json")

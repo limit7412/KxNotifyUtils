@@ -54,15 +54,18 @@ frame = Dashboard::RecentEntry::Origin::Frame
 
 frame_scenes = {
   "connected" => Dashboard::FrameState.new(
-    version: "0.7.0", xsoverlay_connected: true, relay_enabled: true, relay_port: 42071, pc_clients: 1,
+    version: "0.7.0", xsoverlay_connected: true, notifying: Dashboard::FrameState::Notifying::Running,
+    relay_enabled: true, relay_port: 42071, pc_clients: 1,
     battery: Dashboard::BatteryStatus.new(64, false), suppressing: true,
     recent: [
       Dashboard::RecentEntry.new(at, "Discord: 新しいメッセージが届きました", pc),
       Dashboard::RecentEntry.new(at - 3.minutes, "VRChat: フレンドがオンラインになりました。とても長い件名は枠に収まるように末尾を切って表示します", pc),
-      Dashboard::RecentEntry.new(at - 12.minutes, "Steam Frame のバッテリーが少なくなっています", frame),
+      Dashboard::RecentEntry.new(at - 5.minutes, "新しいメッセージ", frame, "Vesktop"),
+      Dashboard::RecentEntry.new(at - 12.minutes, "残量が少なくなっています", frame, "Steam Frame のバッテリー"),
     ]),
   "standalone" => Dashboard::FrameState.new(
-    version: "0.7.0", xsoverlay_connected: false, relay_enabled: true, relay_port: 42071, pc_clients: 0,
+    version: "0.7.0", xsoverlay_connected: false, notifying: Dashboard::FrameState::Notifying::Sleeping,
+    relay_enabled: false, relay_port: 42071, pc_clients: 0,
     battery: Dashboard::BatteryStatus.new(8, false), suppressing: false, recent: [] of Dashboard::RecentEntry),
 }
 
@@ -130,10 +133,19 @@ Runtime::I18n::LOCALES.each_key do |code|
   Runtime::I18n.locale = code
   frame_presenter = Dashboard::FramePresenter.new(translate)
   pc_presenter = Dashboard::PcPresenter.new(translate)
-  frame_draft = Frame::DashboardDraft.new(
-    -> { Frame::Config.new }, translate, ->(_config : Frame::Config, _keys : Array(String)) { nil.as(String?) })
-  frame_settings = frame_draft.tabs
-  frame_bar = frame_draft.bar
+  # Frame 版も、ルールを 1 件足した状態を描く。
+  frame_hooks = Frame::DashboardSettings::Hooks.new
+  frame_hooks.observed_apps = -> { {"vesktop" => "Vesktop", "org.kde.kdeconnect.daemon" => "KDE Connect"} }
+  frame_hooks.desktop_status = -> { Runtime::I18n.t("dashboard.settings.frame.desktop_status.serving") }
+  frame_config = Frame::Config.new
+  frame_form = Frame::DashboardSettings.new(
+    -> { frame_config }, translate, ->(_config : Frame::Config) { nil.as(String?) }, "0.7.0-test1", frame_hooks)
+  frame_form.tabs
+  frame_form.press("rule.add", 0)
+  frame_form.tabs
+  frame_form.input("rule.match_app_id", "vesktop")
+  frame_settings = frame_form.tabs
+  frame_bar = frame_form.bar
   # PC 版は、ルールを 1 件足し、ホスト名を打った状態を描く。ルールの行と、保存していない変更があるときの帯を確かめる。
   pc_hooks = Dashboard::PcSettings::Hooks.new
   pc_hooks.observed_apps = -> { {"Discord" => "Discord", "VRChat" => "VRChat"} }

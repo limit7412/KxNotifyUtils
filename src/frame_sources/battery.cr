@@ -69,7 +69,8 @@ module FrameSources
 
     getter last : BatteryReading?
 
-    def initialize(@reader : BatteryReader, @low : Int32, @critical : Int32)
+    # last には、作り直す前に読んだ残量を渡せる。次に読むまでの表示に使うだけで、判断には使わない。
+    def initialize(@reader : BatteryReader, @low : Int32, @critical : Int32, @last : BatteryReading? = nil)
       @level = Level::Normal
     end
 
