@@ -421,7 +421,7 @@ Windows 版の更新と違い、起動に失敗したときに前の版へ戻す
 - **dashboard.enabled**：ダッシュボードのタブを出すかどうか。
 - **dashboard.openvr_library_path**：`libopenvr_api.so` の場所。空なら `/opt/steamvr` と OpenVR のパス設定ファイルから探す。
 - **log_level**：`trace`、`debug`、`info`、`notice`、`warn`、`error`、`fatal`、`none` のいずれか。
-- **language**：`auto`、`ja`、`en` のいずれか。`auto` は環境変数（`LC_ALL`、`LC_MESSAGES`、`LANG`）に従い、日本語でなければ英語にする。
+- **language**：`auto`、`ja`、`en` のいずれか。`auto` は Steam の表示言語に従い、日本語（`japanese`）なら日本語、それ以外なら英語にする。SteamOS は Steam の表示言語を変えてもシステムのロケール（`LANG`）を変えないため、環境変数より先に `~/.steam/registry.vdf` を読む。このファイルが無い、読めない、または言語が書かれていないときだけ、環境変数（`LC_ALL`、`LC_MESSAGES`、`LANG`）に従い、日本語でなければ英語にする。Steam の表示言語を変えたら、常駐を起動し直すと反映される。
 
 設定ファイルを手で書き換えたら `systemctl --user restart kx-notify-utils.service` で反映する。
 ダッシュボードで保存した項目は、起動し直さなくても反映される（「ダッシュボードから設定を変える」）。
