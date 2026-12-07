@@ -201,6 +201,13 @@ Linux のアプリは、通知を D-Bus の `org.freedesktop.Notifications` と�
 サービスの名前は、ほかのサービスが取りに来たら譲る設定で持つ。譲ったあとは監視へ移り、そのサービスがいなくなれば持ち直す。
 代わりを務めたくないときは `desktop.serve` を `false` にする。その場合は監視だけを行う。
 
+XSOverlay が VR の中へ出すデスクトップ（入れ子の Plasma）は、専用のセッションバスを持つ。その中で動くアプリ（ブラウザなど）の通知は、ユーザーのセッションバスには流れない。
+Frame 版は、このバスも監視で読む。入れ子のデスクトップでは Plasma が通知を表示するので、こちらのバスでサービスを務めることはない。
+バスの場所は起動のたびに変わる（`/tmp/dbus-XXXXXXXXXX`）。そのため、同じユーザーのプロセスのうち、名前が `plasmashell` のものと `XDG_RUNTIME_DIR` が `nested_plasma` で終わるものを 15 秒おきに探し、環境変数 `DBUS_SESSION_BUS_ADDRESS` から読む。デスクトップを開いてから通知を読めるようになるまでに、長くて 15 秒かかる。
+読まないようにするには `desktop.nested` を `false` にする。
+
+通知が届いたかどうかは、`log_level` を `debug` にするとログで確かめられる。1 件ごとに、アプリの識別子と、流れたバス（ユーザーのセッションバスは `session`、入れ子のデスクトップはソケットのパス）を残す。件名と本文は残さない。
+
 アプリの識別子（フィルタとアプリ別ルールの `match_app_id` が見る値）は、通知に付いている `desktop-entry`（アプリの `.desktop` ファイルの名前）である。付いていない通知ではアプリ名を使う。
 実際に届いた識別子は、ダッシュボードの「アプリ別ルール」のタブにある「観測したアプリ」で確かめられる。
 
@@ -382,7 +389,8 @@ Windows 版の更新と違い、置き換えた版が常駐として起動に失
   },
   "desktop": {
     "enabled": true,
-    "serve": true
+    "serve": true,
+    "nested": true
   },
   "service_status": {
     "enabled": true,
@@ -437,6 +445,7 @@ Windows 版の更新と違い、置き換えた版が常駐として起動に失
 - **battery.low_percent**、**battery.critical_percent**：知らせる残量（%）。1 から 99 で、`critical_percent` を `low_percent` より小さくする。
 - **desktop.enabled**：デスクトップの通知を中継するかどうか。
 - **desktop.serve**：通知を受け取るサービスがほかに無いとき、代わりを務めるかどうか（「デスクトップの通知」）。
+- **desktop.nested**：XSOverlay が VR の中へ出すデスクトップ（入れ子の Plasma）のバスも読むかどうか。ダッシュボードには項目が無く、`frame.json` で変える。
 - **service_status**：外部サービスの障害検知。項目は Windows 版の `sources.service_status` と同じである。前の版が書いた `{"enabled": true}` だけのセクションもそのまま読め、ほかの項目は既定値になる。
 - **filter**、**defaults**、**rules**：中継する通知の絞り込みと、通知の見た目と鳴り方。項目は Windows 版と同じである。`icon` と `sound` にファイルを指定するときは、Frame の中のパスを書く。
 - **sleep.schedule**、**sleep.manual_duration_h**：睡眠時の停止。項目は Windows 版と同じで、OyasumiVR 連携（`sleep.oyasumivr`）だけが無い。

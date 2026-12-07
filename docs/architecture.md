@@ -77,6 +77,7 @@ src/
     sources.cr                       残量を返す SourceRepository 実装とその整形、PC 版がつないでいる間は通知を任せるソース
   desktop_notification/            ソース実装：デスクトップの通知（Frame 版）
     models.cr                        desktop の設定、Notify の呼び出しから読む通知、本文とアイコンの読み替え
+    nested.cr                        入れ子のデスクトップ（XSOverlay が出す Plasma）のバスを探し、見つかった数だけ監視する
     png.cr                           通知に載ってきた画素を PNG へ直す
     repository.cr                    セッションバスから通知を受け取る手順（サービスを務める、監視で読む）と SourceRepository 実装
     usecase.cr                       共通の整形を継承した MessageBuilder
