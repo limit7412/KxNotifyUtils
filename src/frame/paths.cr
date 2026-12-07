@@ -34,6 +34,16 @@ module Frame
       File.join(state_directory(env), "standby.json")
     end
 
+    # 更新の進み具合と結末の記録。ダッシュボードの設定画面が読む。
+    def self.update_state_path(env = ENV) : String
+      File.join(state_directory(env), "update-state.json")
+    end
+
+    # 更新を 1 度に 1 つへ絞るためのロック。
+    def self.update_lock_path(env = ENV) : String
+      File.join(state_directory(env), "update.lock")
+    end
+
     # systemd のユーザーユニットを置くディレクトリ。
     def self.systemd_directory(env = ENV) : String
       File.join(xdg("XDG_CONFIG_HOME", ".config", env), "systemd", "user")

@@ -110,7 +110,9 @@ src/
     dashboard_settings.cr            Frame 版の設定画面の中身（タブと項目、下書き、保存）
     cli.cr                           コマンドラインの解釈
     systemd.cr                       ユーザーユニットの書き出しと登録
-    updater.cr                       実行ファイルの置き換えによる更新
+    updater.cr                       実行ファイルの置き換えによる更新（試しの起動を含む）
+    update_state.cr                  更新の進み具合と結末の記録（update-state.json）
+    update_monitor.cr                設定画面へ見せる更新の状態と、「更新を確認」
   mdns/
     packet.cr                        mDNS のパケットの組み立てと解析
   sleep/                           睡眠時の停止

@@ -10,6 +10,7 @@ require "./frame/paths"
 require "./frame/relay_host"
 require "./frame/standby"
 require "./frame/systemd"
+require "./frame/update_monitor"
 require "./frame/updater"
 require "./dashboard/cairo"
 require "./dashboard/frame_presenter"
@@ -274,6 +275,21 @@ module KxNotifyUtilsFrame
         Log.info { "設定画面から常駐を終える" }
         request_stop
       end
+      monitor = Frame::UpdateMonitor.new(
+        ::Update::GitHubRepository.new("KxNotifyUtils/#{VERSION}", ::Update::FRAME_ASSET_NAME),
+        VERSION,
+        Frame::UpdateStateStore.new(Frame::Paths.update_state_path),
+        -> { parts.config.update.channel },
+        translate,
+        -> { Frame::Systemd.installed? },
+        -> { Frame::Systemd.start_manual_update(Frame::Paths.executable_path) },
+      )
+      hooks.update_lines = -> { monitor.lines }
+      hooks.update_checking = -> { monitor.checking? }
+      hooks.update_busy = -> { monitor.busy? }
+      hooks.update_installed = -> { monitor.installed? }
+      hooks.on_update_check = -> { monitor.check }
+      hooks.on_update_run = -> { monitor.start }
       hooks.on_send_test = ->(resolved : ::Config::Resolved) do
         core.relay.send_test(
           resolved, KxNotifyUtilsFrame.t("notify.test.title"), KxNotifyUtilsFrame.t("notify.test.body"),
@@ -655,7 +671,9 @@ module KxNotifyUtilsFrame
       repository = ::Update::GitHubRepository.new("KxNotifyUtils/#{VERSION}", ::Update::FRAME_ASSET_NAME)
       updater = Frame::Updater.new(
         repository, VERSION, Frame::Paths.executable_path, Frame::Paths.staged_executable_path,
-        File.join(Frame::Paths.state_directory, "update.lock"))
+        Frame::Paths.update_lock_path,
+        Frame::UpdateStateStore.new(Frame::Paths.update_state_path),
+        ->(path : String, tag : String) { Frame::Updater::Preflight.verify(path, tag) })
       result = updater.run(config.update.channel)
       case result
       in .updated?

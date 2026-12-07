@@ -584,6 +584,92 @@ describe Frame::DashboardSettings do
     general.settings.map(&.label).should contain Runtime::I18n.t("dashboard.settings.frame.autostart_not_installed")
   end
 
+  it "情報のタブに、更新の状態と、確認と実行のボタンを並べる" do
+    checks = 0
+    hooks = Frame::DashboardSettings::Hooks.new
+    hooks.update_lines = -> { ["追っているチャンネル: test", "最後の確認: 2026-12-07 12:00"] }
+    hooks.update_installed = -> { true }
+    hooks.on_update_check = -> { checks += 1; nil }
+    form = frame_form(-> { Frame::Config.new }, hooks: hooks)
+
+    about = form.tabs.find!(&.key.==("about"))
+    about.settings.map(&.label).should contain "追っているチャンネル: test"
+    frame_row(form, "update.check").label.should eq Runtime::I18n.t("tray.menu.check_update")
+    frame_row(form, "update.run").on.should be_true
+    form.press("update.check", 0)
+    checks.should eq 1
+  end
+
+  it "今すぐ更新は、続けて 2 回押したときだけ始める" do
+    runs = 0
+    hooks = Frame::DashboardSettings::Hooks.new
+    hooks.update_installed = -> { true }
+    hooks.on_update_run = -> { runs += 1; "始めた" }
+    form = frame_form(-> { Frame::Config.new }, hooks: hooks)
+
+    form.tabs
+    form.press("update.run", 0)
+    runs.should eq 0
+    frame_row(form, "update.run").label.should eq Runtime::I18n.t("dashboard.settings.frame.update_confirm")
+
+    # ほかを押したら、押す前へ戻す。
+    form.press("runtime.relaying", 0)
+    frame_row(form, "update.run").label.should eq Runtime::I18n.t("dashboard.settings.frame.update_run")
+    form.press("update.run", 0)
+    runs.should eq 0
+    form.tabs
+    form.press("update.run", 0)
+    runs.should eq 1
+    form.bar.message.should eq "始めた"
+  end
+
+  it "保存していない変更があれば、更新の確認も実行もせず、保存を促す" do
+    checks = 0
+    runs = 0
+    hooks = Frame::DashboardSettings::Hooks.new
+    hooks.update_installed = -> { true }
+    hooks.on_update_check = -> { checks += 1; nil }
+    hooks.on_update_run = -> { runs += 1; "" }
+    form = frame_form(-> { Frame::Config.new }, hooks: hooks)
+
+    form.tabs
+    form.press("update_channel", 1)
+    form.tabs
+    form.press("update.check", 0)
+    form.bar.message.should eq Runtime::I18n.t("dashboard.settings.pc.update_unsaved")
+    form.tabs
+    form.press("update.run", 0)
+    form.tabs
+    form.press("update.run", 0)
+    checks.should eq 0
+    runs.should eq 0
+  end
+
+  it "ユニットとして入っていないか、更新が進んでいる間は、今すぐ更新を押せない" do
+    runs = 0
+    busy = false
+    installed = false
+    hooks = Frame::DashboardSettings::Hooks.new
+    hooks.update_installed = -> { installed }
+    hooks.update_busy = -> { busy }
+    hooks.update_checking = -> { busy }
+    hooks.on_update_run = -> { runs += 1; "" }
+    form = frame_form(-> { Frame::Config.new }, hooks: hooks)
+
+    frame_row(form, "update.run").on.should be_false
+    about = form.tabs.find!(&.key.==("about"))
+    about.settings.map(&.label).should contain Runtime::I18n.t("dashboard.settings.frame.update_not_installed")
+
+    installed = true
+    busy = true
+    frame_row(form, "update.run").on.should be_false
+    frame_row(form, "update.check").on.should be_false
+    frame_row(form, "update.check").label.should eq Runtime::I18n.t("dashboard.settings.frame.update_checking")
+    form.press("update.run", 0)
+    form.press("update.run", 0)
+    runs.should eq 0
+  end
+
   it "終了は、続けて 2 回押したときだけ行う" do
     quits = 0
     hooks = Frame::DashboardSettings::Hooks.new
