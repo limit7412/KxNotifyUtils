@@ -44,19 +44,23 @@ module DBus
     # 扱うのは unix:path= の形だけである。SteamOS のセッションバスはこの形で、抽象ソケットや TCP は使っていない。
     def self.session_bus_path(env = ENV) : String?
       address = env["DBUS_SESSION_BUS_ADDRESS"]?.presence
-      if address
-        address.split(';').each do |candidate|
-          next unless candidate.starts_with?("unix:")
-          candidate.lchop("unix:").split(',').each do |pair|
-            key, _, value = pair.partition('=')
-            return unescape(value) if key == "path"
-          end
-        end
-        return nil
-      end
+      return path_from_address(address) if address
 
       # 区切りは "/" と決めて書く。バスがあるのは Linux で、File.join は動かしている OS の区切りを使う。
       env["XDG_RUNTIME_DIR"]?.presence.try { |directory| "#{directory.rstrip('/')}/bus" }
+    end
+
+    # バスのアドレス（"unix:path=/tmp/dbus-XXXX,guid=…" の形）から、ソケットのパスを取り出す。
+    # ";" で区切って並んだ候補のうち、unix:path= の形をした最初のものを使う。無ければ nil を返す。
+    def self.path_from_address(address : String) : String?
+      address.split(';').each do |candidate|
+        next unless candidate.starts_with?("unix:")
+        candidate.lchop("unix:").split(',').each do |pair|
+          key, _, value = pair.partition('=')
+          return unescape(value) if key == "path"
+        end
+      end
+      nil
     end
 
     # アドレスの値は、英数字と一部の記号以外を %XX で書く。

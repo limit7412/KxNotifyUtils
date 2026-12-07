@@ -2,6 +2,7 @@ require "log"
 require "../dbus/connection"
 require "../notify/repository"
 require "./models"
+require "./nested"
 
 module DesktopNotification
   # セッションバスから通知を受け取る。
@@ -72,6 +73,11 @@ module DesktopNotification
       @retry_wait : Time::Span = RETRY_WAIT,
       # 新しい通知に付いた番号が分かったときに呼ぶ。置き換えを見分けるために使う。
       @on_identified : Proc(Notification, UInt32, Nil)? = nil,
+      # ログでバスを呼ぶ名前。ユーザーのセッションバスのほかに、入れ子のデスクトップのバスも読む。
+      @bus_label : String = "セッションバス",
+      # 読めなくなったことを warn で残すか。
+      # 入れ子のデスクトップのバスは、デスクトップを閉じるたびに無くなる。異常ではないので info にする。
+      @warn_failures : Bool = true,
     )
       # 監視で見た Notify の呼び出しのうち、返事（付いた番号）を待っているもの。
       @pending = {} of {String, UInt32} => Notification
@@ -290,12 +296,13 @@ module DesktopNotification
       end
     end
 
-    # 失敗は続けて起きるので、最初の 1 回だけを warn で残す。
+    # 失敗は続けて起きるので、最初の 1 回だけを warn（入れ子のデスクトップのバスでは info）で残す。
     private def log_failure(exception : Exception) : Nil
       if @failure_logged
-        Log.debug { "セッションバスへつなげない: #{exception.message}" }
+        Log.debug { "#{@bus_label}へつなげない: #{exception.message}" }
       else
-        Log.warn { "セッションバスから通知を読めない。#{@retry_wait.total_seconds.to_i} 秒おきにつなぎ直す: #{exception.message}" }
+        text = "#{@bus_label}から通知を読めない。#{@retry_wait.total_seconds.to_i} 秒おきにつなぎ直す: #{exception.message}"
+        @warn_failures ? Log.warn { text } : Log.info { text }
         @failure_logged = true
       end
     end
@@ -313,6 +320,9 @@ module DesktopNotification
   #
   # 通知は届いたときに Listener が溜め、poll_new がまとめて返す。
   # 差分の検出は要らない。バスが届けるのは新しく送られた通知だけである。
+  #
+  # 読むバスは、ユーザーのセッションバスと、入れ子のデスクトップのバス（NestedMonitors）である。
+  # 通知の番号はバスごとに振られるので、置き換えの見分けではバスも合わせて見る。
   class Repository < Notify::SourceRepository
     Log = ::Log.for("desktop_notification")
 
@@ -324,17 +334,28 @@ module DesktopNotification
     # 内容を覚えておく通知の数の上限。超えたら古いものから忘れる。
     REMEMBERED = 128
 
-    @listener : Listener?
+    # ユーザーのセッションバスを表す、バスの名前。入れ子のデスクトップのバスは、ソケットのパスで表す。
+    SESSION_BUS = ""
 
-    # connect を渡さなければ、環境変数から決めたセッションバスへつなぐ。
-    def initialize(@settings : Settings, @version : String, connect : Proc(DBus::Connection)? = nil)
+    @listener : Listener?
+    @nested : NestedMonitors?
+
+    # connect を渡さなければ、環境変数から決めたセッションバスへつなぎ、入れ子のデスクトップのバスも /proc から探す。
+    # connect を渡したときに入れ子のデスクトップのバスも読むには、discover（探し方）と open（つなぎ方）も渡す。
+    def initialize(
+      @settings : Settings, @version : String, connect : Proc(DBus::Connection)? = nil,
+      discover : Proc(Array(String))? = nil, open : Proc(String, DBus::Connection)? = nil,
+      @rescan_interval : Time::Span = NestedMonitors::RESCAN_INTERVAL,
+    )
       @connect = connect || -> do
         path = DBus::SocketConnection.session_bus_path || raise DBus::Error.new("セッションバスの場所が分からない")
         DBus::SocketConnection.open(path).as(DBus::Connection)
       end
+      @discover = discover || (connect ? nil : -> { NestedBus.find(exclude: DBus::SocketConnection.session_bus_path) })
+      @open = open || ->(path : String) { DBus::SocketConnection.open(path).as(DBus::Connection) }
       @queue = [] of Notify::Incoming
-      # 通知の番号ごとの、直近の内容。
-      @last = {} of UInt32 => String
+      # バスと通知の番号ごとの、直近の内容。
+      @last = {} of {String, UInt32} => String
     end
 
     def source_id : String
@@ -351,11 +372,32 @@ module DesktopNotification
         on_identified: ->(notification : Notification, id : UInt32) { identify(notification, id) })
       @listener = listener
       listener.start
+      start_nested
     end
 
     def stop : Nil
       @listener.try(&.stop)
       @listener = nil
+      @nested.try(&.stop)
+      @nested = nil
+    end
+
+    # 監視している、入れ子のデスクトップのバスのソケット。
+    def nested_paths : Array(String)
+      @nested.try(&.paths) || [] of String
+    end
+
+    private def start_nested : Nil
+      discover = @discover
+      return unless @settings.nested && discover
+
+      nested = NestedMonitors.new(
+        discover, @open, @version,
+        ->(notification : Notification, bus : String) { accept(notification, bus) },
+        ->(notification : Notification, id : UInt32, bus : String) { identify(notification, id, bus) },
+        @rescan_interval)
+      @nested = nested
+      nested.start
     end
 
     # バスへつながっているか。ダッシュボードの状態に使う。
@@ -381,14 +423,19 @@ module DesktopNotification
     #
     # 比べる相手は通知の番号で決める。アプリごとの直近の内容と比べると、
     # 同じアプリが 2 つの通知を並べて更新しているときに、内容の変わった置き換えまで捨ててしまう。
-    def accept(notification : Notification) : Nil
+    def accept(notification : Notification, bus : String = SESSION_BUS) : Nil
+      # 件名と本文はログへ書かない。届いたかどうかを確かめるのに要るのは、送り主と、どのバスに流れたかである。
+      Log.debug do
+        "通知を受け取った: app_id=#{notification.app_id} app_name=#{notification.app_name} " \
+        "replaces_id=#{notification.replaces_id} bus=#{bus_name(bus)}"
+      end
       content = content_of(notification)
       if notification.replaces_id != 0
-        if @last[notification.replaces_id]? == content
+        if @last[{bus, notification.replaces_id}]? == content
           Log.debug { "内容の変わらない置き換えを捨てた: #{notification.app_id}" }
           return
         end
-        remember(notification.replaces_id, content)
+        remember(bus, notification.replaces_id, content)
       end
 
       if @queue.size >= QUEUE_LIMIT
@@ -399,8 +446,12 @@ module DesktopNotification
     end
 
     # 新しい通知に付いた番号を覚える。あとの置き換えを、この内容と比べる。
-    def identify(notification : Notification, id : UInt32) : Nil
-      remember(id, content_of(notification)) unless id == 0
+    def identify(notification : Notification, id : UInt32, bus : String = SESSION_BUS) : Nil
+      remember(bus, id, content_of(notification)) unless id == 0
+    end
+
+    private def bus_name(bus : String) : String
+      bus == SESSION_BUS ? "session" : bus
     end
 
     # アプリの識別子も含める。番号が一巡して別のアプリの通知に付いても、同じ内容とは見なさない。
@@ -408,10 +459,11 @@ module DesktopNotification
       "#{notification.app_id}\n#{notification.summary}\n#{notification.body}"
     end
 
-    private def remember(id : UInt32, content : String) : Nil
-      @last.delete(id)
+    private def remember(bus : String, id : UInt32, content : String) : Nil
+      key = {bus, id}
+      @last.delete(key)
       @last.shift if @last.size >= REMEMBERED
-      @last[id] = content
+      @last[key] = content
     end
   end
 end

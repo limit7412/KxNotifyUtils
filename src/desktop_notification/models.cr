@@ -27,6 +27,10 @@ module DesktopNotification
     # SteamOS のゲームモードには、通知を受け取るサービス（デスクトップモードの Plasma にあたるもの）が無い。
     # 無いままだと、アプリは通知を送る前に諦めることがあり、読み取れる通知が流れない。
     property serve : Bool = true
+    # 入れ子のデスクトップ（XSOverlay が VR の中へ出す Plasma）のバスも読むか。
+    #
+    # 入れ子のデスクトップは専用のセッションバスを持ち、その中のアプリの通知はそこへ流れる。
+    property nested : Bool = true
 
     def initialize
     end

@@ -118,6 +118,12 @@ describe DBus::SocketConnection do
     DBus::SocketConnection.session_bus_path({} of String => String).should be_nil
   end
 
+  it "アドレスからソケットのパスを取り出す" do
+    DBus::SocketConnection.path_from_address("unix:path=/tmp/dbus-k5l2PxjSvA,guid=0123").should eq "/tmp/dbus-k5l2PxjSvA"
+    DBus::SocketConnection.path_from_address("tcp:host=localhost,port=1;unix:path=/tmp/dbus-x").should eq "/tmp/dbus-x"
+    DBus::SocketConnection.path_from_address("unix:abstract=/tmp/dbus-x").should be_nil
+  end
+
   {% unless flag?(:windows) %}
     it "認証と Hello を済ませ、呼び出しの返事を待つ間に届いたシグナルを取っておく" do
       left, right = UNIXSocket.pair
