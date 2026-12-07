@@ -5,6 +5,7 @@ require "./frame/cli"
 require "./frame/config"
 require "./frame/dashboard_settings"
 require "./frame/desktop_entry"
+require "./frame/locale"
 require "./frame/paths"
 require "./frame/relay_host"
 require "./frame/systemd"
@@ -46,12 +47,10 @@ module KxNotifyUtilsFrame
     Runtime::I18n.t(key, vars)
   end
 
-  # 表示の言語を決める。設定が auto なら環境変数から決め、日本語でなければ英語にする。
+  # 表示の言語を決める。設定が auto なら Steam の表示言語に従い、分からなければ環境変数から決める（Frame::Locale）。
   def self.resolve_locale(env = ENV, language : String = "auto") : String
-    return language if language.in?("ja", "en")
-
-    value = env["LC_ALL"]?.presence || env["LC_MESSAGES"]?.presence || env["LANG"]?.presence || ""
-    value.downcase.starts_with?("ja") ? "ja" : "en"
+    steam_language = language.in?("ja", "en") ? nil : Frame::Locale.read_steam_language(Frame::Locale.steam_registry_path(env))
+    Frame::Locale.resolve(language, env, steam_language)
   end
 
   # Frame の XSOverlay へつなぐシンクを作る。Frame の中なので、相手は常に自分自身である。
