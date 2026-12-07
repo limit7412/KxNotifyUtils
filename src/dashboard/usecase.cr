@@ -72,6 +72,15 @@ module Dashboard
       !@handle.nil?
     end
 
+    # ダッシュボードのアイコンに出る「閉じる」が押されたときに呼ぶ。渡したときだけ「閉じる」のボタンを出す。
+    #
+    # 呼ぶのは、タブを消して SteamVR との接続を手放したあとである。
+    # 「閉じる」は SteamVR が出すボタンで、押すまでにアイコンへポインタを合わせる手順を踏む。
+    # 設定画面の「終了」と違い、2 回押しにはしない。
+    property on_closed : Proc(Nil)? = nil
+    # 「閉じる」で休んでいるか。真を返す間は SteamVR へつなぎに行かない。
+    property suspended : Proc(Bool) = -> { false }
+
     getter page : Page
     getter tab : String?
     getter scroll : Int32
@@ -81,6 +90,7 @@ module Dashboard
     # 主ループから繰り返し呼ぶ。
     def tick(now : Time::Instant = Time.instant) : Nil
       return if @canvas_failed
+      return if @suspended.call
       unless @repository.opened?
         # 接続がこちらの知らないうちに閉じていたら、前の接続で作ったタブはもう無い。
         @handle = nil
@@ -202,6 +212,14 @@ module Dashboard
 
       acted = false
       input = @repository.input(handle, View::HEIGHT)
+      if input.closed && (on_closed = @on_closed)
+        Log.info { "ダッシュボードのアイコンから閉じられたため、タブを消す" }
+        release
+        # 休みが明けたら、間隔を待たずにつなぎ直す。
+        @next_open = now
+        on_closed.call
+        return true
+      end
       if typed = input.typed
         @editing.try { |key| @input.call(key, typed) }
         @editing = nil
@@ -245,6 +263,10 @@ module Dashboard
       # 押せなくても画面は見られるので、失敗しても先へ進む。
       unless @repository.enable_pointer(handle, View::WIDTH, View::HEIGHT)
         Log.warn { "ダッシュボードをレーザーで操作できるようにできなかった" }
+      end
+      # 「閉じる」を出せなくても、画面そのものは使える。
+      if @on_closed && !@repository.enable_close(handle)
+        Log.warn { "ダッシュボードのアイコンに「閉じる」を出せなかった" }
       end
       Log.info { "ダッシュボードのタブを作った" }
       draw_icon

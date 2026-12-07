@@ -8,6 +8,7 @@ require "./frame/desktop_entry"
 require "./frame/locale"
 require "./frame/paths"
 require "./frame/relay_host"
+require "./frame/standby"
 require "./frame/systemd"
 require "./frame/updater"
 require "./dashboard/cairo"
@@ -151,6 +152,14 @@ module KxNotifyUtilsFrame
         ->(key : String, direction : Int32) { events << -> { settings.press(key, direction) }; nil },
         ->(key : String, text : String) { events << -> { settings.input(key, text) }; nil },
       )
+
+      # ダッシュボードのアイコンの「閉じる」で、次に SteamVR が起動するまでタブを休ませる。中継は続ける。
+      # 前の常駐が休んでいれば引き継ぐ。
+      standby = Frame::Standby.new(Frame::Paths.standby_state_path)
+      dashboard.try do |usecase|
+        usecase.suspended = -> { standby.check }
+        usecase.on_closed = -> { standby.enter }
+      end
 
       upstream.start
       sources.each { |source| guard("通知元 #{source.source_id} の開始") { source.start } }
@@ -553,9 +562,13 @@ module KxNotifyUtilsFrame
     end
 
     # 常駐のユニットを起動する。設定画面から終了した常駐と、自動起動を切った常駐を戻すときに使う。
+    # ダッシュボードのアイコンの「閉じる」で消したタブも、これで戻る。
     # 既に動いていれば systemd は何もしない。
     def start : Int32
       return not_installed unless Frame::Systemd.installed?
+      # 「閉じる」でタブを休ませている常駐は動いているので、systemd に起動を頼んでも何も起きない。
+      # 休みの記録を消し、常駐にそれを見てタブを出し直させる。
+      Frame::Standby.clear(Frame::Paths.standby_state_path)
       if Frame::Systemd.start
         puts t("frame.service.started")
         0

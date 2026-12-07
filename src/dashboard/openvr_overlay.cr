@@ -142,6 +142,12 @@ module Dashboard
       check("SetOverlayInputMethod / SetOverlayMouseScale", OverlayPointer.enable(@overlay, handle, width, height))
     end
 
+    def enable_close(handle : UInt64) : Bool
+      return false unless @opened
+
+      check("SetOverlayFlag", OverlayPointer.enable_close(@overlay, handle))
+    end
+
     def input(handle : UInt64, height : Int32) : Input
       return Input.new([] of Click) unless @opened
 
