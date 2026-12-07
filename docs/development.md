@@ -201,6 +201,10 @@ uing の postinstall が libui-ng の静的ライブラリを GitHub から取�
 - Frame 版が mDNS で名乗れること（Frame では別のプログラムが既に mDNS の 5353 番を使っている。共有できなければ名乗らずに動き、PC 版は `frame.local` へ接続する）と、PC 版がそれを見つけること
 - Frame の XSOverlay を止めたとき、PC 版が中継から UDP へ切り替わること
 - Frame 版の自動更新で実行ファイルが置き換わり、常駐が新しい版で起動し直すこと
+- Frame 版のダッシュボードの「情報」の「更新を確認」と「今すぐ更新」。確かめていないのは次の点である
+  - 常駐のユニットの中から `systemd-run --user` で別のユニットを起こせること
+  - 取得した実行ファイルを `version` で試しに起動できること（手元では x86_64 のシェルスクリプトで確かめた）
+  - 更新が進んでいる間、「状態」の行に段階が出ること（`/proc/<pid>/cmdline` の 2 つ目が `update` であることに拠る）
 - トレイメニューの「Steam Frame にインストール…」から Frame 版が入ること。確かめていないのは次の点である
   - Frame の Devkit のサービスが `/login-name` と `/register` に sdev の実装どおり応えること
   - `ssh-keygen.exe` と `ssh.exe` を起動したときに、コンソールのウィンドウが出ないこと（起動と出力の読み取りは Windows の CI の spec で確かめている）

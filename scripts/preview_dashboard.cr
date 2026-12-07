@@ -138,6 +138,16 @@ Runtime::I18n::LOCALES.each_key do |code|
   frame_hooks = Frame::DashboardSettings::Hooks.new
   frame_hooks.observed_apps = -> { {"vesktop" => "Vesktop", "org.kde.kdeconnect.daemon" => "KDE Connect"} }
   frame_hooks.autostart = -> { true.as(Bool?) }
+  frame_hooks.update_installed = -> { true }
+  frame_hooks.update_lines = -> do
+    [
+      Runtime::I18n.t("dashboard.settings.frame.update_channel", {"channel" => "test"}),
+      Runtime::I18n.t("dashboard.settings.frame.update_last_checked", {"time" => "2026-12-07 16:30"}),
+      Runtime::I18n.t("dashboard.settings.frame.update_state", {
+        "status" => Runtime::I18n.t("dashboard.settings.frame.update_check.available", {"tag" => "0.7.0-test2"}),
+      }),
+    ]
+  end
   frame_hooks.desktop_status = -> { Runtime::I18n.t("dashboard.settings.frame.desktop_status.serving") }
   frame_config = Frame::Config.new
   frame_form = Frame::DashboardSettings.new(

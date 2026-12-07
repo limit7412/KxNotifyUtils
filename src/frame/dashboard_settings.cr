@@ -50,17 +50,33 @@ module Frame
       property on_set_autostart : Proc(Bool, Bool) = ->(_enabled : Bool) { false }
       # 常駐を終える。
       property on_quit : Proc(Nil) = -> { }
+
+      # 更新の状態を表す行（追っているチャンネル、最後の確認、いまの状態）。
+      property update_lines : Proc(Array(String)) = -> { [] of String }
+      # 更新を確認している最中か。
+      property update_checking : Proc(Bool) = -> { false }
+      # 確認か更新が進んでいるか。進んでいる間は、更新のボタンを押せなくする。
+      property update_busy : Proc(Bool) = -> { false }
+      # 「今すぐ更新」を使えるか。常駐が systemd のユニットとして入っていなければ使えない。
+      property update_installed : Proc(Bool) = -> { false }
+      # 新しい版があるかを確かめる。結果は update_lines に出る。
+      property on_update_check : Proc(Nil) = -> { }
+      # 更新を始める。下の帯へ出す文を返す。
+      property on_update_run : Proc(String) = -> { "" }
     end
 
-    # 終了のボタンを 1 回押してから、もう 1 回を待つ長さ。過ぎたら押す前へ戻す。
+    # 終了や更新のボタンを 1 回押してから、もう 1 回を待つ長さ。過ぎたら押す前へ戻す。
     QUIT_CONFIRM = 5.seconds
 
-    KEY_AUTOSTART = "runtime.autostart"
-    KEY_QUIT      = "runtime.quit"
+    KEY_AUTOSTART    = "runtime.autostart"
+    KEY_QUIT         = "runtime.quit"
+    KEY_UPDATE_CHECK = "update.check"
+    KEY_UPDATE_RUN   = "update.run"
 
     getter hooks : Hooks
 
     @quit_armed_at : Time::Instant? = nil
+    @update_armed_at : Time::Instant? = nil
 
     # current はいまの設定を返す。save は設定を書き出して反映し、できなかったときは理由の文を返す。
     def initialize(
@@ -131,6 +147,7 @@ module Frame
     def press(key : String, direction : Int32) : Nil
       # 終了の確かめは、続けて押したときだけ通す。ほかを押したら、押す前へ戻す。
       @quit_armed_at = nil unless key == KEY_QUIT
+      @update_armed_at = nil unless key == KEY_UPDATE_RUN
       case key
       when KEY_SAVE    then save
       when KEY_DISCARD then discard
@@ -288,6 +305,52 @@ module Frame
     private def about_tab : Nil
       note("KxNotifyUtils #{@version}")
       note(REPOSITORY_URL)
+      update_rows
+    end
+
+    # 更新の状態と、確認と実行のボタン。
+    #
+    # 自動で更新するかと追うチャンネルは設定ファイルの項目であり、全般のタブで変えて保存する。
+    # ここのボタンは操作であり、保存を待たず、押したときに働く。
+    private def update_rows : Nil
+      heading(t("dashboard.settings.frame.update_group"))
+      @hooks.update_lines.call.each { |line| note(line) }
+
+      busy = @hooks.update_busy.call
+      checking = @hooks.update_checking.call
+      check_label = t(checking ? "dashboard.settings.frame.update_checking" : "tray.menu.check_update")
+      button(KEY_UPDATE_CHECK, check_label, enabled: !busy) do
+        # 確かめるのは保存してあるチャンネルである。画面で変えたまま押すと、別のチャンネルの結果を見ることになる。
+        if dirty?
+          @message = t("dashboard.settings.pc.update_unsaved")
+        else
+          @message = ""
+          @hooks.on_update_check.call
+        end
+      end
+
+      # 更新すると常駐が起動し直し、このタブが一度消える。押し間違いで起こさないよう、2 回押して始める。
+      installed = @hooks.update_installed.call
+      armed = update_armed?
+      run_label = t(armed ? "dashboard.settings.frame.update_confirm" : "dashboard.settings.frame.update_run")
+      button(KEY_UPDATE_RUN, run_label, enabled: installed && !busy) do
+        if dirty?
+          @message = t("dashboard.settings.pc.update_unsaved")
+        elsif update_armed?
+          @update_armed_at = nil
+          @message = @hooks.on_update_run.call
+        else
+          @update_armed_at = Time.instant
+          @message = t("dashboard.settings.frame.update_run_note")
+        end
+      end
+      note(t("dashboard.settings.frame.update_not_installed")) unless installed
+      note(t("dashboard.settings.frame.update_note"))
+    end
+
+    private def update_armed? : Bool
+      armed_at = @update_armed_at
+      !armed_at.nil? && Time.instant - armed_at < QUIT_CONFIRM
     end
 
     # 保存を待たず、押したときに働く操作。設定ファイルには残らない。

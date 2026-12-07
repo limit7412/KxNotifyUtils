@@ -136,4 +136,98 @@ describe Frame::Updater do
       File.exists?(staged).should be_false
     end
   end
+
+  it "進み具合を消し、結末と確かめた時刻を記録へ残す" do
+    with_executable do |executable, staged|
+      store = Frame::UpdateStateStore.new("#{executable}.state.json")
+      updater = Frame::Updater.new(StubRepository.new([release("1.1.0")]), "1.0.0", executable, staged, state: store)
+
+      updater.run("stable").should eq Frame::Updater::Result::Updated
+      state = store.load
+      state.progress.should be_nil
+      state.last_checked_at.should_not be_nil
+      last = state.last_run.not_nil!
+      last.outcome.should eq "updated"
+      last.tag.should eq "1.1.0"
+    end
+  end
+
+  it "一覧を取れなかった確認は、確かめた時刻を進めず、結末だけを残す" do
+    with_executable do |executable, staged|
+      store = Frame::UpdateStateStore.new("#{executable}.state.json")
+      repository = StubRepository.new
+      repository.fetch_error = Exception.new("回線が無い")
+
+      Frame::Updater.new(repository, "1.0.0", executable, staged, state: store).run("stable")
+      state = store.load
+      state.last_checked_at.should be_nil
+      state.last_run.not_nil!.outcome.should eq "unreachable"
+    end
+  end
+
+  it "試しに起動できなかった版は入れず、取得したものを捨てる" do
+    with_executable do |executable, staged|
+      store = Frame::UpdateStateStore.new("#{executable}.state.json")
+      asked = [] of {String, String}
+      preflight = ->(path : String, tag : String) { asked << {path, tag}; false }
+      updater = Frame::Updater.new(
+        StubRepository.new([release("1.1.0")]), "1.0.0", executable, staged, state: store, preflight: preflight)
+
+      updater.run("stable").should eq Frame::Updater::Result::Failed
+      asked.should eq [{staged, "1.1.0"}]
+      File.read(executable).should eq "old binary"
+      File.exists?(staged).should be_false
+      store.load.last_run.not_nil!.outcome.should eq "verify_failed"
+    end
+  end
+
+  it "試しの起動が通れば置き換える" do
+    with_executable do |executable, staged|
+      preflight = ->(_path : String, _tag : String) { true }
+      updater = Frame::Updater.new(StubRepository.new([release("1.1.0")]), "1.0.0", executable, staged, preflight: preflight)
+
+      updater.run("stable").should eq Frame::Updater::Result::Updated
+    end
+  end
+
+  it "別のプロセスが更新している間は、記録に触れない" do
+    with_executable do |executable, staged|
+      store = Frame::UpdateStateStore.new("#{executable}.state.json")
+      lock_path = "#{staged}.lock"
+      File.open(lock_path, "a") do |lock|
+        lock.flock_exclusive(blocking: false)
+        Frame::Updater.new(StubRepository.new([release("1.1.0")]), "1.0.0", executable, staged, lock_path, store).run("stable")
+        store.load.last_run.should be_nil
+      end
+    end
+  end
+end
+
+describe Frame::Updater::Preflight do
+  it "出力が同じ版を表していれば通す。タグの v は無視する" do
+    Frame::Updater::Preflight.matches?(true, "1.2.0\n", "1.2.0").should be_true
+    Frame::Updater::Preflight.matches?(true, "1.2.0\n", "v1.2.0").should be_true
+    Frame::Updater::Preflight.matches?(true, "1.2.0-test3\n", "1.2.0-test3").should be_true
+  end
+
+  it "別の版を名乗るか、失敗して終わったものは通さない" do
+    Frame::Updater::Preflight.matches?(true, "1.1.0\n", "1.2.0").should be_false
+    Frame::Updater::Preflight.matches?(false, "1.2.0\n", "1.2.0").should be_false
+    Frame::Updater::Preflight.matches?(true, "", "1.2.0").should be_false
+  end
+
+  {% unless flag?(:windows) %}
+    it "実行ファイルを version で起動して確かめる" do
+      path = File.join(Dir.tempdir, "kxnotifyutils-preflight-#{Random::Secure.hex(6)}")
+      File.write(path, "#!/bin/sh\n[ \"$1\" = version ] && echo 1.2.0\n")
+      File.chmod(path, 0o755)
+      begin
+        Frame::Updater::Preflight.verify(path, "1.2.0").should be_true
+        Frame::Updater::Preflight.verify(path, "1.3.0").should be_false
+        Frame::Updater::Preflight.verify("#{path}.missing", "1.2.0").should be_false
+      ensure
+        File.delete?(path)
+      end
+    end
+  {% end %}
 end

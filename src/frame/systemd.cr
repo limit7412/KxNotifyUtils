@@ -11,6 +11,8 @@ module Frame
     UNIT_NAME         = "kx-notify-utils.service"
     UPDATE_UNIT_NAME  = "kx-notify-utils-update.service"
     UPDATE_TIMER_NAME = "kx-notify-utils-update.timer"
+    # 設定画面の「今すぐ更新」が systemd-run で起こす、その場かぎりのユニット。
+    MANUAL_UPDATE_UNIT_NAME = "kx-notify-utils-manual-update"
 
     # 雛形はコンパイル時に埋め込む。配布物の実行ファイルは単体でも install できるようにする。
     TEMPLATE              = {{ read_file("#{__DIR__}/../../packaging/kx-notify-utils.service") }}
@@ -56,6 +58,30 @@ module Frame
       rescue File::NotFoundError | IO::Error
         false
       end
+    end
+
+    # 設定画面の「今すぐ更新」を、systemd-run へ渡す引数にする。
+    #
+    # --collect は、失敗して終わったユニットも片付けさせる。残ると、同じ名前で次を起こせない。
+    def self.manual_update_arguments(executable : String) : Array(String)
+      ["--user", "--unit=#{MANUAL_UPDATE_UNIT_NAME}", "--collect", "--quiet", executable, "update"]
+    end
+
+    # 設定画面の「今すぐ更新」を始める。始められたら true を返す。終わりは待たない。
+    #
+    # 常駐の中では更新しない。更新は常駐を起動し直すため、常駐の子として走らせると、
+    # ユニットが止まるときに置き換えの途中で一緒に止められる。systemd-run で別のユニットにする。
+    # 同じ名前のユニットが走っていれば systemd-run は断るので、重ねて押しても 2 つは走らない。
+    # 手で打った `update` と同じで、設定の「自動で更新する」は見ない。
+    def self.start_manual_update(executable : String) : Bool
+      status = Process.run(
+        "systemd-run", manual_update_arguments(executable),
+        output: Process::Redirect::Close, error: Process::Redirect::Close)
+      Log.error { "今すぐの更新を始められなかった（systemd-run の終了コード #{status.exit_code}）" } unless status.success?
+      status.success?
+    rescue exception : File::NotFoundError | IO::Error
+      Log.error { "systemd-run を呼べなかった: #{exception.message}" }
+      false
     end
 
     # 常駐のユニットが書き出されているか。

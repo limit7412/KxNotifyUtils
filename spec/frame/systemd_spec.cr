@@ -164,4 +164,11 @@ describe Frame::Systemd do
       end
     end
   end
+
+  it "今すぐの更新は、常駐とは別のユニットで update を呼ぶ" do
+    Frame::Systemd.manual_update_arguments("/home/deck/.local/bin/kx-notify-utils").should eq [
+      "--user", "--unit=kx-notify-utils-manual-update", "--collect", "--quiet",
+      "/home/deck/.local/bin/kx-notify-utils", "update",
+    ]
+  end
 end
