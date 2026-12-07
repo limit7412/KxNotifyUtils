@@ -258,8 +258,14 @@ module Config
   class DashboardSection
     include JSON::Serializable
 
-    # タブを出すか。
-    property enabled : Bool = true
+    # タブを出すか。既定では出さない。タブを出している間は画面を描いて SteamVR へ
+    # 渡し続けるので、使わない人にその負荷を負わせない。
+    #
+    # 設定ファイルでの名前は tab_enabled である。0.2.6 のテスト版は enabled の名前で
+    # 既定の true を書き出していた。同じ名前のまま既定だけ変えると、書き出し済みの true が
+    # 利用者の選んだ値として残り、タブが出続ける。名前を変えて、古い値を読まないようにした。
+    @[JSON::Field(key: "tab_enabled")]
+    property enabled : Bool = false
 
     def initialize
     end

@@ -108,9 +108,16 @@ describe Config::Root do
     restored.filter.mode.should eq Config::FilterMode::Whitelist
   end
 
-  it "dashboard セクションが無い設定では、タブを出す既定値になる" do
-    Config::Root.from_json(%({"log_level": "info"})).dashboard.enabled.should be_true
-    Config::Root.from_json(%({"dashboard": {"enabled": false}})).dashboard.enabled.should be_false
+  it "dashboard セクションが無い設定では、タブを出さない既定値になる" do
+    Config::Root.default.dashboard.enabled.should be_false
+    Config::Root.from_json(%({"log_level": "info"})).dashboard.enabled.should be_false
+    Config::Root.from_json(%({"dashboard": {"tab_enabled": true}})).dashboard.enabled.should be_true
+  end
+
+  it "テスト版が書き出した dashboard.enabled の true は読まず、タブを出さない" do
+    root = Config::Root.from_json(%({"dashboard": {"enabled": true}}))
+    root.dashboard.enabled.should be_false
+    root.to_json.should contain %("dashboard":{"tab_enabled":false})
   end
 
   describe "#with_sink_values" do
