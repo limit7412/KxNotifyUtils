@@ -30,16 +30,18 @@ private def with_store(&)
     yield Frame::UpdateStateStore.new(path)
   ensure
     File.delete?(path)
+    File.delete?("#{path}.lock")
   end
 end
 
 private def build_monitor(
   store : Frame::UpdateStateStore, repository = MonitorRepository.new, version = "1.0.0",
   installed = true, start : -> Bool = -> { true }, cmdline : String? = nil,
+  channel : -> String = -> { "stable" },
 )
   translate = ->(key : String, vars : Hash(String, String)) { Runtime::I18n.t(key, vars) }
   Frame::UpdateMonitor.new(
-    repository, version, store, -> { "stable" }, translate, -> { installed }, start,
+    repository, version, store, channel, translate, -> { installed }, start,
     ->(_pid : Int64) { cmdline.as(String?) })
 end
 
@@ -60,6 +62,20 @@ describe Frame::UpdateMonitor do
       monitor.checking?.should be_false
       monitor.lines.last.should eq "状態: 新しい版 1.1.0 が出ています。「今すぐ更新」で入れられます"
       store.load.last_checked_at.should_not be_nil
+    end
+  end
+
+  it "チャンネルを変えたら、前のチャンネルで確かめた結果は出さない" do
+    with_store do |store|
+      channel = "stable"
+      monitor = build_monitor(store, MonitorRepository.new([monitor_release("1.1.0")]), channel: -> { channel })
+      monitor.check_now
+      monitor.lines.size.should eq 3
+
+      channel = "test"
+      monitor.lines.should eq ["追っているチャンネル: test", "最後の確認: #{store.load.last_checked_at.not_nil!.to_local.to_s("%Y-%m-%d %H:%M")}"]
+      channel = "stable"
+      monitor.lines.size.should eq 3
     end
   end
 
@@ -142,6 +158,21 @@ describe Frame::UpdateMonitor do
     with_store do |store|
       File.write(store.@path, "{ broken")
       build_monitor(store).lines.size.should eq 2
+    end
+  end
+end
+
+describe Frame::UpdateStateStore do
+  it "重ねて書き換えても、どちらの変更も残す" do
+    with_store do |store|
+      other = Frame::UpdateStateStore.new(store.@path)
+      store.change { |state| state.last_checked_at = Time.utc }
+      other.change { |state| state.last_run = Frame::UpdateState::LastRun.new("updated", "1.1.0", Time.utc) }
+
+      state = store.load
+      state.last_checked_at.should_not be_nil
+      state.last_run.should_not be_nil
+      Dir.glob("#{store.@path}*.tmp").should be_empty
     end
   end
 end

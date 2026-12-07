@@ -16,8 +16,11 @@ module Frame
     # 画面へ出す時刻の書式。
     TIME_FORMAT = "%Y-%m-%d %H:%M"
 
-    # 「更新を確認」の結果。
-    private record Checked, outcome : String, tag : String?, at : Time
+    # 「更新を確認」の結果。確かめたチャンネルも覚える。
+    #
+    # チャンネルを変えて保存したあとに、前のチャンネルの結果を出さないためである。
+    # test で見つけたプレリリースを、stable へ戻したあとも「今すぐ更新で入れられる」と出すと、押しても入らない。
+    private record Checked, outcome : String, tag : String?, at : Time, channel : String
 
     getter? checking : Bool = false
 
@@ -64,16 +67,17 @@ module Frame
     # 確かめて、結果を覚える。
     def check_now : Nil
       @checking = true
-      result = ::Update::Usecase.new(@repository, require_asset: true).check(@version, @channel.call)
+      channel = @channel.call
+      result = ::Update::Usecase.new(@repository, require_asset: true).check(@version, channel)
       now = Time.utc
-      @checked = Checked.new(result.outcome.to_s.underscore, result.release.try(&.tag), now)
+      @checked = Checked.new(result.outcome.to_s.underscore, result.release.try(&.tag), now, channel)
       # 確かめられたときだけ時刻を残す。届かなかったものを確認済みとして見せない。
       if result.outcome.up_to_date? || result.outcome.available?
         @store.change { |state| state.last_checked_at = now }
       end
     rescue exception
       Log.error(exception: exception) { "設定画面からの更新の確認に失敗した" }
-      @checked = Checked.new("unreachable", nil, Time.utc)
+      @checked = Checked.new("unreachable", nil, Time.utc, channel || @channel.call)
     ensure
       @checking = false
     end
@@ -108,6 +112,7 @@ module Frame
       end
 
       checked = @checked
+      checked = nil if checked && checked.channel != @channel.call
       last = state.last_run
       last = nil if last && !UpdateState::OUTCOMES.includes?(last.outcome)
       # 「更新を確認」のあとに更新が走っていれば、その結末のほうが新しい。

@@ -101,18 +101,30 @@ module Frame
     end
 
     # 書きかけを読ませないよう、隣へ書いてからリネームする。
+    #
+    # 一時ファイルの名前はプロセスごとに分ける。常駐と更新のプロセスが同じ名前へ書くと、
+    # 片方がリネームしたあとにもう片方が書き続け、置いたはずの記録が書きかけになる。
     def save(state : UpdateState) : Nil
       Dir.mkdir_p(File.dirname(@path))
-      temporary = "#{@path}.tmp"
+      temporary = "#{@path}.#{Process.pid}.tmp"
       File.write(temporary, state.to_json)
       File.rename(temporary, @path)
     end
 
     # 読んで書き換える。書けなくても投げない。記録は見せるためのものであり、更新を止める理由にはならない。
+    #
+    # 読んでから書くまでを、ロックのファイルで 1 つの書き手に絞る。
+    # 常駐（「更新を確認」）と更新のプロセスが重なると、先に読んだ側が、もう片方の書いた段階や結末を古い中身で上書きする。
+    # 更新どうしの排他（update.lock）とは別のロックである。そちらは更新の間ずっと持たれるので、常駐が待てない。
+    # ロックは OS がプロセスの終了で外す。
     def change(&) : Nil
-      state = load
-      yield state
-      save(state)
+      Dir.mkdir_p(File.dirname(@path))
+      File.open("#{@path}.lock", "a") do |lock|
+        lock.flock_exclusive
+        state = load
+        yield state
+        save(state)
+      end
     rescue exception : IO::Error
       Log.warn { "更新の記録を書けなかった: #{@path}（#{exception.message}）" }
     end
