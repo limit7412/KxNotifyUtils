@@ -422,7 +422,7 @@ module Config
         "windows"        => JSON.parse(%({"enabled": true, "polling_interval_ms": 500})),
         "service_status" => JSON.parse(<<-JSON),
           {
-            "enabled": true,
+            "enabled": false,
             "polling_interval_s": 60,
             "degraded_for_s": 150,
             "major_outage_for_s": 30,
