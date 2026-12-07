@@ -248,8 +248,21 @@ module XSOverlay
     # Steam Frame のホスト。Frame のホスト名を変えたときや、名前を引けないときに書き換える。
     property frame_host : String = DEFAULT_FRAME_HOST
 
+    # Frame 版の中継の既定のポートと、前の版の既定のポート（FrameRelay と同じ）。
+    # このファイルは中継を知らないため、同じ値であることは spec で確かめる。
+    DEFAULT_FRAME_RELAY_PORT = 24207
+    LEGACY_FRAME_RELAY_PORT  = 42071
+
     # Steam Frame の中継のポート。mDNS で見つからなかったときに使う。
-    property frame_relay_port : Int32 = 42071
+    property frame_relay_port : Int32 = DEFAULT_FRAME_RELAY_PORT
+
+    # 前の版の既定のポート（42071）は、いまの既定へ読み替える。
+    #
+    # 42071 は Frame の XSOverlay が使っていて、Frame 版の中継はそこで待ち受けられない。
+    # 前の版が書き出した設定ファイルに残っている値を、そのまま使わないようにする。
+    def after_initialize
+      @frame_relay_port = DEFAULT_FRAME_RELAY_PORT if @frame_relay_port == LEGACY_FRAME_RELAY_PORT
+    end
 
     # Steam Frame の中継の共有トークン。空なら中継を使わず、Frame へは UDP で送る。
     property frame_token : String = ""

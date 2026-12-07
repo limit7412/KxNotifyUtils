@@ -45,8 +45,10 @@ module Dashboard
     xsoverlay_connected : Bool,
     # Frame 版の通知元を、いま送っているか。
     notifying : Notifying,
-    # PC 版からの中継を動かしているか。
+    # PC 版からの中継を、設定で有効にしているか。
     relay_enabled : Bool,
+    # 中継のポートで待ち受けられているか。ほかのプログラムがポートを使っていると、有効でも待ち受けられない。
+    relay_listening : Bool,
     relay_port : Int32,
     # 中継につないでいる PC 版の数。
     pc_clients : Int32,
@@ -104,6 +106,9 @@ module Dashboard
     private def pc(state : FrameState) : Card
       title = t("dashboard.pc.title")
       return Card.new(title, t("dashboard.pc.disabled"), Tone::Muted) unless state.relay_enabled
+      unless state.relay_listening
+        return Card.new(title, t("dashboard.pc.unavailable", {"port" => state.relay_port.to_s}), Tone::Ng)
+      end
       if state.pc_clients == 0
         return Card.new(title, t("dashboard.pc.waiting", {"port" => state.relay_port.to_s}), Tone::Muted)
       end

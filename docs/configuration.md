@@ -76,7 +76,7 @@
       "destination": "auto",
       "host": "localhost",
       "frame_host": "frame.local",
-      "frame_relay_port": 42071,
+      "frame_relay_port": 24207,
       "frame_token": ""
     }
   },
@@ -430,7 +430,7 @@ XSOverlay へ通知を送る。
 - **destination**：送り先の選び方。`auto`、`pc`、`frame` のいずれか。既定は `auto` である。
 - **host**：PC の XSOverlay のホスト。既定は `localhost` である。
 - **frame_host**：Steam Frame のホスト名か IP アドレス。既定は `frame.local` である。
-- **frame_relay_port**：Frame 版の中継のポート。既定は 42071 である。Frame 版を LAN で見つけられなかったときにだけ使う。
+- **frame_relay_port**：Frame 版の中継のポート。既定は 24207 である。Frame 版を LAN で見つけられなかったときにだけ使う。前の版の既定の 42071 は Frame の XSOverlay が使っているポートなので、設定ファイルに残っていても 24207 として扱う。
 - **frame_token**：Frame 版と共有するトークン。既定は空で、空の間は中継を使わない。
 
 `udp` は WebSocket に問題が出た場合の退避手段として残しており、恒久的な運用先としては勧めない。

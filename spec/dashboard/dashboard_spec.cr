@@ -109,11 +109,11 @@ end
 private def frame_state(
   xsoverlay = true, relay = true, clients = 0, battery : Dashboard::BatteryStatus? = nil,
   suppressing = false, recent = [] of Dashboard::RecentEntry,
-  notifying = Dashboard::FrameState::Notifying::Running,
+  notifying = Dashboard::FrameState::Notifying::Running, listening = true,
 )
   Dashboard::FrameState.new(
-    version: "1.2.3", xsoverlay_connected: xsoverlay, notifying: notifying, relay_enabled: relay, relay_port: 42071,
-    pc_clients: clients, battery: battery, suppressing: suppressing, recent: recent)
+    version: "1.2.3", xsoverlay_connected: xsoverlay, notifying: notifying, relay_enabled: relay,
+    relay_listening: listening, relay_port: 24207, pc_clients: clients, battery: battery, suppressing: suppressing, recent: recent)
 end
 
 private def pc_state(
@@ -170,7 +170,13 @@ describe Dashboard::FramePresenter do
   it "XSOverlay に接続できていないことと、PC 版を待っていることを出す" do
     texts = rendered(frame_state(xsoverlay: false))
     texts.should contain("接続できません")
-    texts.should contain("接続待ち（ポート 42071）")
+    texts.should contain("接続待ち（ポート 24207）")
+  end
+
+  it "中継のポートで待ち受けられていないことを出す" do
+    texts = rendered(frame_state(listening: false))
+    texts.should contain("ポート 24207 で待ち受けられません")
+    texts.should_not contain("接続待ち")
   end
 
   it "中継が無効ならそう出す" do

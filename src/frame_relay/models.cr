@@ -9,8 +9,18 @@ require "random/secure"
 # メッセージの形は XSOverlay の WebSocket API と同じにしてあり、
 # PC 版は XSOverlay へ送るのと同じエンベロープを中継へ送る。
 module FrameRelay
-  # 中継が待ち受ける既定のポート。XSOverlay の 42070 の隣を使う。
-  DEFAULT_PORT = 42071
+  # 中継が待ち受ける既定のポート。
+  #
+  # XSOverlay の使うポート（UDP の 42069、WebSocket の 42070、UI の 42071）から離してある。
+  DEFAULT_PORT = 24207
+
+  # 前の版の既定のポート。Frame の XSOverlay が UI のために 127.0.0.1 で待ち受けていて、中継では取れない。
+  LEGACY_PORT = 42071
+
+  # 設定に書かれたポートを、使うポートへ直す。前の版の既定は、いまの既定へ読み替える。
+  def self.migrate_port(port : Int32) : Int32
+    port == LEGACY_PORT ? DEFAULT_PORT : port
+  end
 
   # mDNS で名乗るサービスの種別と、インスタンスの名前。
   SERVICE  = "_kxnotifyutils._tcp.local"

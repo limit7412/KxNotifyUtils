@@ -36,6 +36,7 @@
   "dashboard.pc.title": "PC 版からの中継",
   "dashboard.pc.disabled": "無効にしています",
   "dashboard.pc.waiting": "接続待ち（ポート {port}）",
+  "dashboard.pc.unavailable": "ポート {port} で待ち受けられません",
   "dashboard.pc.connected": "{count} 台が接続しています",
   "dashboard.battery.title": "バッテリー",
   "dashboard.battery.unknown": "読み取れません",

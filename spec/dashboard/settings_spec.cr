@@ -1246,7 +1246,7 @@ describe "直近の通知の内容" do
     recent.add("二つ目", Dashboard::RecentEntry::Origin::Frame, label: "KxNotifyUtils", body: "Frame の本文")
     state = Dashboard::FrameState.new(
       version: "1", xsoverlay_connected: true, notifying: Dashboard::FrameState::Notifying::Running,
-      relay_enabled: true, relay_port: 1, pc_clients: 0,
+      relay_enabled: true, relay_listening: true, relay_port: 1, pc_clients: 0,
       battery: nil, suppressing: false, recent: recent.entries.dup)
     rows = Dashboard::FramePresenter.new(settings_translate).snapshot(state).rows
 

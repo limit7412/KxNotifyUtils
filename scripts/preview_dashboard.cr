@@ -56,7 +56,7 @@ frame = Dashboard::RecentEntry::Origin::Frame
 frame_scenes = {
   "connected" => Dashboard::FrameState.new(
     version: "0.7.0", xsoverlay_connected: true, notifying: Dashboard::FrameState::Notifying::Running,
-    relay_enabled: true, relay_port: 42071, pc_clients: 1,
+    relay_enabled: true, relay_listening: true, relay_port: 24207, pc_clients: 1,
     battery: Dashboard::BatteryStatus.new(64, false), suppressing: true,
     recent: [
       Dashboard::RecentEntry.new(at, "Discord: 新しいメッセージが届きました", pc),
@@ -66,7 +66,7 @@ frame_scenes = {
     ]),
   "standalone" => Dashboard::FrameState.new(
     version: "0.7.0", xsoverlay_connected: false, notifying: Dashboard::FrameState::Notifying::Sleeping,
-    relay_enabled: false, relay_port: 42071, pc_clients: 0,
+    relay_enabled: false, relay_listening: false, relay_port: 24207, pc_clients: 0,
     battery: Dashboard::BatteryStatus.new(8, false), suppressing: false, recent: [] of Dashboard::RecentEntry),
 }
 
