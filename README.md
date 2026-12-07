@@ -1,5 +1,7 @@
 # KxNotifyUtils
 
+日本語 | [English](README.en.md)
+
 KxNotifyUtils は、監視対象（**ソース**）から通知を集め、通知先（**シンク**）へ中継する Windows 常駐アプリケーションである。
 
 ソースは Windows のデスクトップ通知と外部サービスの障害情報と PC の計測値、シンクは XSOverlay の Notification API であり、
@@ -8,6 +10,9 @@ VR セッション中でも Discord やメールなどのデスクトップ通�
 配布物は `KxNotifyUtils.exe` の 1 ファイルである。
 DLL の同梱も zip の展開も要らず、exe を任意の場所に置けば動く。
 設定とログと生成した vrmanifest は `%APPDATA%\KxNotifyUtils\` に書く。
+
+Steam Frame の中で常駐する Frame 版（`kx-notify-utils`）もある。
+入れ方は [Steam Frame で使う](#steam-frame-で使う) にまとめた。
 
 ## できること
 
@@ -41,6 +46,57 @@ DLL の同梱も zip の展開も要らず、exe を任意の場所に置けば�
 詳しい手順は [セットアップガイド](docs/setup.md) を参照する。
 設定項目の一覧は [設定リファレンス](docs/configuration.md) にある。
 
+## Steam Frame で使う
+
+Frame 版は、Steam Frame（aarch64 の SteamOS）の中で常駐する別の実行ファイルで、名前は `kx-notify-utils` である。
+PC の Windows 版から届いた通知を Frame の XSOverlay へ中継するほか、PC をつながずに Frame だけで使うときにも、Frame で動くアプリの通知とバッテリーの残量と外部サービスの障害を XSOverlay へ出す。
+
+入れ方は 2 つあり、どちらでも同じものが入る。
+PC の Windows 版と組み合わせて使うなら、共有トークンの受け渡しまで済む「PC 版から入れる」が手間が少ない。
+Frame だけで使うなら「Frame の端末で入れる」を使う。
+
+### PC 版から入れる
+
+Frame の端末を開かずに、PC 版の画面から入れる。PC と Frame は同じ LAN につないでおく。
+
+1. Frame の設定で開発者モードを有効にする（Settings > System > Developer Mode）。
+2. 初回は、Frame の Settings > Developer > Pair new host を開き、ペアリングを始めておく。
+3. PC 版のトレイメニューにある「Steam Frame にインストール…」を開き、「インストール」を押す。同じウィンドウは、設定ウィンドウの通知先タブにあるボタンからも開ける。
+4. 初回は、ヘッドセットに出るペアリングの確認を承認する。
+
+ウィンドウに並ぶ 4 つの段階がすべて「完了」になれば終わりである。
+共有トークンは PC 版が作って Frame 版へ渡し、自分の設定にも保存するので、手で写す必要は無い。
+
+PC には OpenSSH クライアント（`ssh` と `ssh-keygen`）が要る。Windows 10 以降には標準で入っている。
+この方法は Frame のホスト鍵を確かめないので、信頼できない LAN では次の「Frame の端末で入れる」を使う。
+
+### Frame の端末で入れる
+
+Frame のデスクトップモードで Konsole を開くか、ssh で Frame へ入り、次の 1 行を実行する。
+
+```
+curl -fsSL https://raw.githubusercontent.com/limit7412/KxNotifyUtils/master/packaging/get.sh | bash
+```
+
+`get.sh` は GitHub Releases から最も新しい正式リリースを取り、実行ファイルを `~/.local/bin/kx-notify-utils` へ置いて、systemd のユーザーユニットを登録して起動する。
+sudo は使わず、ホームの外へは何も書かない。
+既に入っていれば置き換えて起動し直すので、更新にもそのまま使える。
+
+終わると共有トークンが表示される。
+PC 版と組み合わせて使う場合は、PC 版の設定ウィンドウを開き、通知先タブの「Frame 版の共有トークン」にこの値を入れて保存する。
+Frame だけで使う場合、トークンを写す作業は要らない。
+
+版やトークンを指定するときは、`bash` の後ろへ `-s --` を挟んでオプションを渡す。
+
+```
+... | bash -s -- --prerelease         プレリリースも含めて最も新しい版を入れる
+... | bash -s -- --version 0.3.0      版を指定して入れる
+... | bash -s -- --token <トークン>   共有トークンを指定して入れる
+```
+
+入ったかどうかは `~/.local/bin/kx-notify-utils status` で確かめられる。
+コマンドの一覧、ダッシュボード、更新、消し方は [Frame 版](docs/frame.md) にある。
+
 ## 既知の制約
 
 1. **通知アクセスの許可が要る。**
@@ -55,7 +111,7 @@ DLL の同梱も zip の展開も要らず、exe を任意の場所に置けば�
    Frame の XSOverlay は LAN からの UDP を受け付けるので、PC で出た通知を Frame へ送れる。
    PC の XSOverlay は自分のマシンからの接続しか受け付けず、別の PC で出た通知を中継する構成は組めない。
    UDP で送る通知には届いたかどうかの確認が無く、アプリのアイコンは既定のアイコンに変わる。
-   Frame に [Frame 版](docs/frame.md)を入れると、この 2 つの制約は外れる（[セットアップ手順](docs/setup.md)）。
+   Frame に Frame 版を入れると、この 2 つの制約は外れる（[Steam Frame で使う](#steam-frame-で使う)）。
 
 4. **表示スタイルの大枠は XSOverlay 側の設定に従う。**
    本ツールが決められるのはアイコン、表示時間、高さ、透明度、通知音、テキストの内容である。
