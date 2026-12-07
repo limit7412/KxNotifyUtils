@@ -246,7 +246,7 @@
   "settings.steamvr.unregister": "自動起動を解除",
   "settings.steamvr.note": "実行ファイルを移動した場合は、次回の起動時に vrmanifest を作り直して登録し直す。",
   "settings.steamvr.dashboard": "SteamVR のダッシュボードにタブを出す",
-  "settings.steamvr.dashboard_note": "通知の送り先、中継の状態、直近の通知を VR の中で確かめられる。\n設定も、このウィンドウと同じ内容を VR の中から変えられる。",
+  "settings.steamvr.dashboard_note": "通知の送り先、中継の状態、直近の通知を VR の中で確かめられる。\n設定も、このウィンドウと同じ内容を VR の中から変えられる。\n既定では出さない。出している間は、画面を描く分の負荷がかかる。",
   "settings.about.open_repository": "リポジトリを開く: {url}",
   "settings.about.licenses": "サードパーティライセンス表記",
   "settings.dialog.cannot_save": "保存できません",

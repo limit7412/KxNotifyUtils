@@ -246,7 +246,7 @@
   "settings.steamvr.unregister": "Unregister auto-launch",
   "settings.steamvr.note": "If you move the executable, the vrmanifest is regenerated and re-registered on the next launch.",
   "settings.steamvr.dashboard": "Show a tab in the SteamVR dashboard",
-  "settings.steamvr.dashboard_note": "Shows the destination, the relay state and recent notifications in VR.\nThe same settings as this window can also be changed from the tab.",
+  "settings.steamvr.dashboard_note": "Shows the destination, the relay state and recent notifications in VR.\nThe same settings as this window can also be changed from the tab.\nOff by default. While the tab is shown, drawing it adds some load.",
   "settings.about.open_repository": "Open repository: {url}",
   "settings.about.licenses": "Third-party license notices",
   "settings.dialog.cannot_save": "Cannot save",
