@@ -110,7 +110,7 @@ PC 版の設定ウィンドウを開き、通知先タブの「Frame 版の共�
 | `kx-notify-utils token` | 共有トークンを表示する |
 | `kx-notify-utils token --reset` | 共有トークンを作り直して常駐を起動し直す。PC 版の設定も書き換える必要がある |
 | `kx-notify-utils update` | 新しい版があれば置き換えて常駐を起動し直す |
-| `kx-notify-utils start` | 常駐を起動する。ダッシュボードから終了した常駐や、自動起動を切った常駐を戻すときに使う |
+| `kx-notify-utils start` | 常駐を起動する。ダッシュボードから終了した常駐や、自動起動を切った常駐を戻すときに使う。アイコンの「閉じる」で消したタブも戻す |
 | `kx-notify-utils stop` | 常駐を止める。自動起動の設定は変えない |
 | `kx-notify-utils autostart` | 自動起動が有効かを表示する。`on` か `off` を付けると切り替える |
 | `kx-notify-utils uninstall` | ユニットを止めて消す。実行ファイルと設定ファイルは残す |
@@ -138,7 +138,17 @@ PC 版の設定ウィンドウを開き、通知先タブの「Frame 版の共�
 - `kx-notify-utils start` を実行する
 
 「プログラムを起動」の一覧に出すために、`install` は `~/.local/share/applications/kx-notify-utils.desktop` を置く。
-選ぶと `kx-notify-utils start` が走る。常駐が既に動いていれば、何も起きない。`uninstall` はこのファイルも消す。
+選ぶと `kx-notify-utils start` が走る。常駐が既に動いていて、タブも出ていれば、何も起きない。`uninstall` はこのファイルも消す。
+
+### タブを閉じる
+
+ダッシュボードの下に並ぶ KxNotifyUtils のアイコンへポインタを合わせると、「閉じる」のボタンが出る。
+押すとタブが消え、次に SteamVR が起動するまで出ない。KxFrameControllerManager の「閉じる」と同じ動きである。
+
+「閉じる」は常駐を終えない。消えるのはタブだけで、通知の中継は続く。通知も止めたいときは、設定画面の「KxNotifyUtils を終了」を使う。
+消したタブは、SteamVR を起動し直すと戻る。すぐに戻すには、「プログラムを起動」から KxNotifyUtils を選ぶか、`kx-notify-utils start` を実行する。
+
+閉じている間の記録は `~/.local/state/KxNotifyUtils/standby.json` に置く。
 
 ## 中継の動き
 

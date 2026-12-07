@@ -385,6 +385,8 @@ module FakePointerCalls
   # キーボードに打ってある文字と、出すように頼まれたキーボード（説明、最初の文字、行の種類、フラグ）。
   class_property keyboard_text = ""
   class_property shown = [] of {String, String, Int32, UInt32}
+  # 立てるように頼まれたフラグ（フラグ、入切）。
+  class_property flags = [] of {Int32, Bool}
 
   def self.table : Dashboard::LibOpenVROverlay::IVROverlayFnTable*
     table = Pointer(Dashboard::LibOpenVROverlay::IVROverlayFnTable).malloc(1)
@@ -394,6 +396,10 @@ module FakePointerCalls
     end.pointer
     table.value.set_overlay_mouse_scale = ->(_handle : UInt64, scale : Dashboard::LibOpenVROverlay::HmdVector2*) do
       FakePointerCalls.scale = {scale.value.v[0], scale.value.v[1]}
+      0
+    end.pointer
+    table.value.set_overlay_flag = ->(_handle : UInt64, flag : Int32, enabled : Bool) do
+      FakePointerCalls.flags << {flag, enabled}
       0
     end.pointer
     table.value.poll_next_overlay_event = ->(_handle : UInt64, event : Void*, size : UInt32) do
@@ -490,6 +496,22 @@ describe Dashboard::OverlayPointer do
     input.keyboard_closed.should be_false
     input.clicks.should eq [Dashboard::Click.new(100.0, 600.0), Dashboard::Click.new(10.0, 0.0)]
     FakePointerCalls.events.should be_empty
+  end
+
+  it "アイコンの「閉じる」を出すフラグを立てる" do
+    FakePointerCalls.flags.clear
+    Dashboard::OverlayPointer.enable_close(FakePointerCalls.table, 7_u64).should eq 0
+    FakePointerCalls.flags.should eq [{1 << 25, true}]
+  end
+
+  it "アイコンの「閉じる」が押されたことを読む" do
+    FakePointerCalls.events.clear
+    FakePointerCalls.events << {534_u32, 0.0_f32, 0.0_f32}
+
+    input = Dashboard::OverlayPointer.input(FakePointerCalls.table, 7_u64, 640)
+    input.closed.should be_true
+    input.keyboard_closed.should be_false
+    input.clicks.should be_empty
   end
 
   it "大きさの足りないイベントは読まない" do

@@ -36,6 +36,11 @@ module Dashboard
     EVENT_KEYBOARD_CLOSED = 1200
     # EVREventType_VREvent_KeyboardDone。キーボードの完了が押された。打った文字は GetKeyboardText で読む。
     EVENT_KEYBOARD_DONE = 1202
+    # EVREventType_VREvent_OverlayClosed。ダッシュボードのアイコンに出る「閉じる」が押された。
+    EVENT_OVERLAY_CLOSED = 534
+    # VROverlayFlags_EnableControlBarClose。
+    # ダッシュボードの下に並ぶアイコンへポインタを合わせたとき、「閉じる」のボタンを出す。
+    OVERLAY_FLAG_ENABLE_CONTROL_BAR_CLOSE = 1 << 25
     # EGamepadTextInputMode_k_EGamepadTextInputModeNormal
     TEXT_INPUT_MODE_NORMAL = 0
     # EGamepadTextInputLineMode。1 行と複数行。

@@ -29,6 +29,11 @@ module Frame
       File.join(state_directory(env), "logs")
     end
 
+    # ダッシュボードのアイコンの「閉じる」で休んでいる間の記録。
+    def self.standby_state_path(env = ENV) : String
+      File.join(state_directory(env), "standby.json")
+    end
+
     # systemd のユーザーユニットを置くディレクトリ。
     def self.systemd_directory(env = ENV) : String
       File.join(xdg("XDG_CONFIG_HOME", ".config", env), "systemd", "user")

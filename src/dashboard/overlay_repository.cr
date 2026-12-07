@@ -6,7 +6,8 @@ module Dashboard
   #
   # typed は、キーボードの完了が押されたときに打ってあった文字である。押されていなければ nil。
   # keyboard_closed は、キーボードが閉じたことを表す。完了を押さずに閉じたときも真になる。
-  record Input, clicks : Array(Click), typed : String? = nil, keyboard_closed : Bool = false
+  # closed は、ダッシュボードのアイコンに出る「閉じる」が押されたことを表す。
+  record Input, clicks : Array(Click), typed : String? = nil, keyboard_closed : Bool = false, closed : Bool = false
 
   # ダッシュボードのタブを SteamVR へ出す手段。
   #
@@ -29,6 +30,12 @@ module Dashboard
 
     # レーザーで押せるようにする。押された位置は、幅 width、高さ height の画素の座標で届くようになる。
     abstract def enable_pointer(handle : UInt64, width : Int32, height : Int32) : Bool
+
+    # ダッシュボードのアイコンに「閉じる」のボタンを出す。押されたことは input の closed で受け取る。
+    # 出さない版（PC 版）は実装しない。
+    def enable_close(handle : UInt64) : Bool
+      false
+    end
 
     # 前に呼んでからの入力を返す。height は enable_pointer に渡した高さである。
     abstract def input(handle : UInt64, height : Int32) : Input

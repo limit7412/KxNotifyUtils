@@ -85,8 +85,19 @@ private class FakeOverlay < Dashboard::OverlayRepository
     true
   end
 
+  # 「閉じる」を出すように頼まれたタブと、次に読まれたときに「閉じる」が押されたと返すか。
+  getter closable = [] of UInt64
+  property? close_pressed : Bool = false
+
+  def enable_close(handle : UInt64) : Bool
+    @closable << handle
+    true
+  end
+
   def input(handle : UInt64, height : Int32) : Dashboard::Input
-    Dashboard::Input.new([] of Dashboard::Click)
+    pressed = close_pressed?
+    @close_pressed = false
+    Dashboard::Input.new([] of Dashboard::Click, closed: pressed)
   end
 
   def show_keyboard(handle : UInt64, description : String, text : String, multiline : Bool) : Bool
@@ -436,6 +447,71 @@ describe Dashboard::Usecase do
     usecase.active?.should be_false
     overlay.destroyed.should eq [7_u64]
     overlay.opened?.should be_false
+  end
+
+  it "「閉じる」を受け取る先があるときだけ、アイコンに「閉じる」を出す" do
+    plain = FakeOverlay.new
+    Dashboard::Usecase.new(plain, dashboard_view, "KxNotifyUtils",
+      -> { Dashboard::RecordingCanvas.new.as(Dashboard::Canvas?) }, -> { dashboard_snapshot }).tick
+    plain.closable.should be_empty
+
+    overlay = FakeOverlay.new
+    usecase = Dashboard::Usecase.new(overlay, dashboard_view, "KxNotifyUtils",
+      -> { Dashboard::RecordingCanvas.new.as(Dashboard::Canvas?) }, -> { dashboard_snapshot })
+    usecase.on_closed = -> { }
+    usecase.tick
+    overlay.closable.should eq [7_u64]
+  end
+
+  it "アイコンの「閉じる」が押されたら、タブを消して手放してから知らせる" do
+    overlay = FakeOverlay.new
+    usecase = Dashboard::Usecase.new(overlay, dashboard_view, "KxNotifyUtils",
+      -> { Dashboard::RecordingCanvas.new.as(Dashboard::Canvas?) }, -> { dashboard_snapshot })
+    opened_at_close = [] of Bool
+    usecase.on_closed = -> { opened_at_close << overlay.opened?; nil }
+    now = Time.instant
+    usecase.tick(now)
+
+    overlay.close_pressed = true
+    usecase.tick(now + 2.seconds)
+    usecase.active?.should be_false
+    overlay.destroyed.should eq [7_u64]
+    opened_at_close.should eq [false]
+  end
+
+  it "休んでいる間は SteamVR へつながず、休みが明けたら間隔を待たずにタブを作り直す" do
+    overlay = FakeOverlay.new
+    usecase = Dashboard::Usecase.new(overlay, dashboard_view, "KxNotifyUtils",
+      -> { Dashboard::RecordingCanvas.new.as(Dashboard::Canvas?) }, -> { dashboard_snapshot })
+    resting = false
+    usecase.on_closed = -> { resting = true; nil }
+    usecase.suspended = -> { resting }
+    now = Time.instant
+    usecase.tick(now)
+
+    overlay.close_pressed = true
+    usecase.tick(now + 2.seconds)
+    usecase.tick(now + Dashboard::Usecase::RETRY_INTERVAL + 3.seconds)
+    usecase.active?.should be_false
+    overlay.opened?.should be_false
+    overlay.created.size.should eq 1
+
+    resting = false
+    usecase.tick(now + Dashboard::Usecase::RETRY_INTERVAL + 4.seconds)
+    usecase.active?.should be_true
+    overlay.created.size.should eq 2
+  end
+
+  it "「閉じる」を受け取る先が無ければ、届いても何もしない" do
+    overlay = FakeOverlay.new
+    usecase = Dashboard::Usecase.new(overlay, dashboard_view, "KxNotifyUtils",
+      -> { Dashboard::RecordingCanvas.new.as(Dashboard::Canvas?) }, -> { dashboard_snapshot })
+    now = Time.instant
+    usecase.tick(now)
+
+    overlay.close_pressed = true
+    usecase.tick(now + 2.seconds)
+    usecase.active?.should be_true
   end
 
   it "接続が知らないうちに閉じていたら、つながり直したときにタブを作り直す" do

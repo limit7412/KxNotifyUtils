@@ -188,6 +188,15 @@ PC 版の画面はメモリの使用率や GPU の温度が変わるたびに描
 テクスチャを作れないときと、SteamVR が受け取らなかったときは、`SetOverlayRaw` へ戻る。
 Frame 版は `SetOverlayRaw` のままである。Frame の SteamVR で同じことが起きるかは確かめていない。
 
+Frame 版のタブには `VROverlayFlags_EnableControlBarClose` を立てる。ダッシュボードの下に並ぶアイコンへポインタを合わせると SteamVR が「閉じる」のボタンを出し、押されると `VREvent_OverlayClosed` がタブへ届く。
+これを受けたら、タブを消して OpenVR を閉じ、次に SteamVR が起動するまでタブを出さない（`frame/standby.cr`）。作りは KxFrameControllerManager と同じである。
+常駐のプロセスは終えない。終えると、次に Frame を起動するまで戻らないためである。ユニットはログインのときにしか起動せず、正常な終了は `Restart=on-failure` でも起動し直されない。
+KxFrameControllerManager と違い、休むのはタブだけで、通知の中継は続ける。あちらの機能は OpenVR の接続を使うので接続を閉じると止まるが、こちらの中継は OpenVR を使わない。
+休みに入るときは、vrserver のプロセス番号と起動時刻、それに `boot_id` を状態のファイル（`standby.json`）へ残す。休んでいる間は 1 秒ごとに見比べ、vrserver がいなくなるか別のものに替わったら、SteamVR へつなぎに行く動きへ戻る。
+ファイルへ残すのは、休んでいる間に自動更新が常駐を再起動しても休みを続けるためである。`start` コマンドはこのファイルを消し、動いている常駐にタブを出し直させる。
+全般のタブの「終了」と違って 2 回押しにしないのは、アイコンへポインタを合わせてから押す手順を既に踏んでいるためである。
+PC 版には出さない。PC 版は SteamVR の起動と終了に合わせて始まって終わり、止めたいときはトレイから終了できるためである。
+
 タブのアイコンは、画面と同じ `Canvas` で描いて渡す（`icon.cr`）。画像のファイルを配布物へ足さないためである。
 こちらはタブを作るときに 1 回渡すだけなので、`SetOverlayRaw` を使う。
 ビルドと配布は `scripts/build-frame.sh`、`scripts/verify-frame.sh`、`scripts/package-frame.sh`、`packaging/` が受け持つ。
