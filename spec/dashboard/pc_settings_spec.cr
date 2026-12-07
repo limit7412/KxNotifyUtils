@@ -401,6 +401,8 @@ describe Dashboard::PcSettings do
 
     press(form, "open.notification_settings")
     press(form, "open.frame_install")
+    # インストールの画面は VR の中に出ない。デスクトップに開いたことを下の帯で知らせる。
+    form.bar.message.should eq Runtime::I18n.t("dashboard.settings.pc.frame_install_opened")
     press(form, "open.repository")
     press(form, "update.check")
     press(form, "update.open")

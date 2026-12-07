@@ -391,7 +391,12 @@ module Dashboard
       spin("sinks.xsoverlay.frame_relay_port", t("settings.sinks.frame_relay_port"), 1, 65535)
       entry("sinks.xsoverlay.frame_token", t("settings.sinks.frame_token"))
       note(t("settings.sinks.frame_note"))
-      button("open.frame_install", t("tray.menu.frame_install")) { @hooks.on_open_frame_install.call }
+      # 画面は PC のデスクトップに開き、VR の中では押しても何も変わらない。開いた場所を下の帯で知らせる。
+      button("open.frame_install", t("tray.menu.frame_install")) do
+        @hooks.on_open_frame_install.call
+        @message = t("dashboard.settings.pc.frame_install_opened")
+      end
+      note(t("dashboard.settings.pc.frame_install_desktop_note"))
       note(t("settings.sinks.frame_install_note"))
     end
 
