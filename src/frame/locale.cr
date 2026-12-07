@@ -100,7 +100,9 @@ module Frame
         if char.whitespace?
           reader.next_char
         elsif char == '/' && reader.peek_next_char == '/'
-          reader.next_char while reader.has_next? && reader.current_char != '\n'
+          while reader.has_next? && reader.current_char != '\n'
+            reader.next_char
+          end
         elsif char == '{' || char == '}'
           yield char.to_s, false
           reader.next_char
