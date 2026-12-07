@@ -131,7 +131,8 @@ module ServiceStatus
     # 0 は、変わった回にそのまま知らせることを表す。
     FOR_RANGE = 0..3600
 
-    property enabled : Bool = true
+    # 既定は無効である。Windows 版と Frame 版のどちらも、利用者が有効にしたときだけ動かす。
+    property enabled : Bool = false
     property polling_interval_s : Int32 = DEFAULT_POLLING_INTERVAL_S
     property degraded_for_s : Int32 = DEFAULT_DEGRADED_FOR_S
     property major_outage_for_s : Int32 = DEFAULT_MAJOR_OUTAGE_FOR_S

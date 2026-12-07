@@ -19,7 +19,7 @@ The detailed documents under `docs/` are written in Japanese.
 ## Features
 
 - Reads Windows notifications and relays them to XSOverlay
-- Detects outages of VRChat, YouTube, Steam and other services, and notifies you when their status changes
+- Detects outages of VRChat, YouTube, Steam and other services, and notifies you when their status changes (beta, disabled by default)
 - Watches readings from the PC and notifies you of early signs of trouble, such as low memory or a hot GPU (beta, disabled by default)
 - Changes the icon, display time, sound, volume, opacity and text formatting per app
 - Stops relaying while you sleep (a time schedule, a sleep mode in the tray menu, and integration with the sleep mode of OyasumiVR)

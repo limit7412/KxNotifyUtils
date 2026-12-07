@@ -1,10 +1,15 @@
 require "../spec_helper"
 
 describe ServiceStatus::Settings do
-  it "既定では VRChat と YouTube と Steam だけを知らせる（issue #5）" do
+  it "既定では無効である" do
+    ServiceStatus::Settings.new.enabled.should be_false
+    Frame::Config.new.service_status.enabled.should be_false
+    ServiceStatus::Settings.from_section(nil).enabled.should be_false
+  end
+
+  it "有効にしたとき、既定では VRChat と YouTube と Steam だけを知らせる（issue #5）" do
     settings = ServiceStatus::Settings.new
 
-    settings.enabled.should be_true
     settings.polling_interval_s.should eq 60
     settings.degraded_for_s.should eq 150
     settings.major_outage_for_s.should eq 30

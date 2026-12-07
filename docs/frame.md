@@ -226,7 +226,8 @@ Frame 本体の残量を 60 秒ごとに読み、放電中に 20% 以下にな�
 
 ### 外部サービスの障害検知
 
-Windows 版の `sources.service_status` と同じ配信を読み、同じ条件で知らせる。
+既定では無効である。使うには、ダッシュボードの「監視対象」タブで有効にするか、`frame.json` の `service_status.enabled` を true にする。
+有効にすると、Windows 版の `sources.service_status` と同じ配信を読み、同じ条件で知らせる。
 監視するサービスと取得の間隔は、Windows 版と同じ項目で変えられる。
 
 PC 版も同じ通知を出すので、PC 版が中継につないでいる間は PC 版に任せ、Frame 版は出さない。両方が出すと同じ知らせが二重に見えるためである。
@@ -393,7 +394,7 @@ Windows 版の更新と違い、置き換えた版が常駐として起動に失
     "nested": true
   },
   "service_status": {
-    "enabled": true,
+    "enabled": false,
     "polling_interval_s": 60,
     "degraded_for_s": 150,
     "major_outage_for_s": 30,
@@ -446,7 +447,7 @@ Windows 版の更新と違い、置き換えた版が常駐として起動に失
 - **desktop.enabled**：デスクトップの通知を中継するかどうか。
 - **desktop.serve**：通知を受け取るサービスがほかに無いとき、代わりを務めるかどうか（「デスクトップの通知」）。
 - **desktop.nested**：XSOverlay が VR の中へ出すデスクトップ（入れ子の Plasma）のバスも読むかどうか。ダッシュボードには項目が無く、`frame.json` で変える。
-- **service_status**：外部サービスの障害検知。項目は Windows 版の `sources.service_status` と同じである。前の版が書いた `{"enabled": true}` だけのセクションもそのまま読め、ほかの項目は既定値になる。
+- **service_status**：外部サービスの障害検知。項目は Windows 版の `sources.service_status` と同じで、既定では無効である。前の版が書いた `{"enabled": true}` だけのセクションもそのまま読め、ほかの項目は既定値になる。
 - **filter**、**defaults**、**rules**：中継する通知の絞り込みと、通知の見た目と鳴り方。項目は Windows 版と同じである。`icon` と `sound` にファイルを指定するときは、Frame の中のパスを書く。
 - **sleep.schedule**、**sleep.manual_duration_h**：睡眠時の停止。項目は Windows 版と同じで、OyasumiVR 連携（`sleep.oyasumivr`）だけが無い。
 - **dashboard.enabled**：ダッシュボードのタブを出すかどうか。
