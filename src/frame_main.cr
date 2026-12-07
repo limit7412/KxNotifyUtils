@@ -20,6 +20,7 @@ require "./desktop_notification/repository"
 require "./desktop_notification/usecase"
 require "./frame_sources/sources"
 require "./notify/usecase"
+require "./runtime/ca_bundle"
 require "./runtime/i18n"
 require "./runtime/icon_repository"
 require "./runtime/logging"
@@ -79,6 +80,7 @@ module KxNotifyUtilsFrame
       config = Frame::Config.load(Frame::Paths.config_path)
       setup_logging(config.log_level)
       Log.info { "KxNotifyUtils（Frame 版）#{VERSION} を起動した" }
+      Runtime::CaBundle.chosen.try { |path| Log.info { "認証局の証明書を #{path} から読む（SSL_CERT_FILE）" } }
 
       if config.relay.enabled && config.relay.token.empty?
         # トークンが無いまま受け付けると、同じ LAN のどの機器からでも通知を出せてしまう。
@@ -699,6 +701,8 @@ module KxNotifyUtilsFrame
 
   # コマンドを解釈して実行し、終了コードを返す。
   def self.main(args : Array(String)) : Int32
+    # 更新の確認と障害検知は HTTPS を使う。どのコマンドでも、接続を作る前に認証局の証明書の場所を決める。
+    Runtime::CaBundle.configure
     Runtime::I18n.locale = resolve_locale(language: configured_language)
 
     parsed = Frame::CLI.parse(args)
