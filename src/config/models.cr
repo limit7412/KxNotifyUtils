@@ -479,7 +479,7 @@ module Config
         "xsoverlay" => JSON.parse(
           %({"enabled": true, "transport": "websocket", "websocket_port": 42070, "udp_port": 42069,
              "destination": "auto", "host": "localhost", "frame_host": "frame.local",
-             "frame_relay_port": 42071, "frame_token": ""})),
+             "frame_relay_port": 24207, "frame_token": ""})),
       }
       root
     end

@@ -23,6 +23,14 @@ module Frame
 
     def initialize
     end
+
+    # 前の版の既定のポート（42071）は、いまの既定へ読み替える。
+    #
+    # 前の版の install は、既定値を設定ファイルへ書き出している。
+    # 読み替えないと、版を上げても XSOverlay と重なるポートを使い続ける。
+    def after_initialize
+      @port = FrameRelay.migrate_port(@port)
+    end
   end
 
   # Frame の中の XSOverlay への接続の設定。

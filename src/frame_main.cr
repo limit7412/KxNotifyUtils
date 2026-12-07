@@ -6,6 +6,7 @@ require "./frame/config"
 require "./frame/dashboard_settings"
 require "./frame/desktop_entry"
 require "./frame/paths"
+require "./frame/relay_host"
 require "./frame/systemd"
 require "./frame/updater"
 require "./dashboard/cairo"
@@ -89,24 +90,26 @@ module KxNotifyUtilsFrame
       write_desktop_entry
       upstream = KxNotifyUtilsFrame.upstream(config)
       recent = Dashboard::Recent.new
-      # 中継のサーバと通知元は、ダッシュボードから設定を変えると作り直す。
+      # 通知元は、ダッシュボードから設定を変えると作り直す。
       # 以下の Proc は parts を通して見るので、作り直したあとのものを見る。
       parts = Parts.new(config)
 
-      if config.relay.enabled
-        begin
-          parts.server = start_relay(config, upstream, recent)
-        rescue exception : Socket::Error
-          Log.error(exception: exception) { "中継のポート #{config.relay.port} で待ち受けられなかった" }
-          return 1
+      # 中継のポートを取れなくても常駐は続ける。Frame の中の通知とダッシュボードは、中継が無くても働く。
+      # 取れなかったポートは、主ループの中で取り直す。
+      relay_host = Frame::RelayHost.new(upstream, VERSION, ->(text : String) do
+        FrameRelay::Filter.notification(text).try do |(title, body)|
+          recent.add(title, Dashboard::RecentEntry::Origin::Pc, body: body)
         end
-        parts.advertiser = build_advertiser(config)
+        nil
+      end)
+      if config.relay.enabled
+        relay_host.start(config.relay)
       else
         Log.info { "PC 版からの中継は無効になっている（relay.enabled）。Frame 版の通知元だけで動く" }
       end
 
       translate = ->(key : String, vars : Hash(String, String)) { KxNotifyUtilsFrame.t(key, vars) }
-      pc_connected = -> { parts.server.try(&.client_count.>(0)) || false }
+      pc_connected = -> { relay_host.client_count > 0 }
       icons = Runtime::IconRepository.new
       root = config.to_root
       sleep_gate = Sleep::Usecase.new(root.sleep)
@@ -127,7 +130,7 @@ module KxNotifyUtilsFrame
       presenter = Dashboard::FramePresenter.new(translate)
       # ダッシュボードで押された操作。画面を描いている途中で作り直さないよう、溜めておいて拍の終わりに行う。
       events = [] of Proc(Nil)
-      settings = build_settings(parts, core, translate, upstream, pc_connected, recent)
+      settings = build_settings(parts, core, translate, upstream, pc_connected, relay_host)
       dashboard = build_dashboard(
         config,
         -> do
@@ -135,9 +138,10 @@ module KxNotifyUtilsFrame
             version: VERSION,
             xsoverlay_connected: upstream.connected?,
             notifying: notifying(core),
-            relay_enabled: !parts.server.nil?,
+            relay_enabled: relay_host.enabled?,
+            relay_listening: relay_host.listening?,
             relay_port: parts.config.relay.port,
-            pc_clients: parts.server.try(&.client_count) || 0,
+            pc_clients: relay_host.client_count,
             battery: battery.reading.try { |value| Dashboard::BatteryStatus.new(value.percent, value.charging) },
             suppressing: parts.status.try(&.deferring?) || false,
             recent: recent.entries.dup,
@@ -148,12 +152,12 @@ module KxNotifyUtilsFrame
       )
 
       upstream.start
-      parts.advertiser.try(&.start)
       sources.each { |source| guard("通知元 #{source.source_id} の開始") { source.start } }
 
       trap_signals
       last_history = 0_i64
       until stop_requested?
+        guard("中継の待ち受け") { relay_host.tick }
         guard("通知元") { relay.tick }
         guard("直近の通知") { last_history = sync_recent(relay.history, recent, last_history) }
         guard("ダッシュボード") { dashboard.try(&.tick) }
@@ -166,8 +170,7 @@ module KxNotifyUtilsFrame
     ensure
       dashboard.try(&.stop) rescue nil
       relay.try(&.sources.each { |source| source.stop rescue nil })
-      parts.try(&.advertiser).try(&.stop)
-      parts.try(&.server).try(&.stop)
+      relay_host.try(&.stop)
       upstream.try(&.stop)
       Log.info { "KxNotifyUtils（Frame 版）を終了する" }
     end
@@ -175,8 +178,6 @@ module KxNotifyUtilsFrame
     # 設定に合わせて作り直すもの。
     private class Parts
       property config : Frame::Config
-      property server : FrameRelay::Server?
-      property advertiser : FrameRelay::Advertiser?
       property desktop : DesktopNotification::Repository?
       property status : FrameSources::DeferredSource?
 
@@ -220,7 +221,9 @@ module KxNotifyUtilsFrame
     end
 
     # ダッシュボードの設定画面を組み立てる。
-    private def build_settings(parts : Parts, core : Core, translate, upstream, pc_connected : -> Bool, recent) : Frame::DashboardSettings
+    private def build_settings(
+      parts : Parts, core : Core, translate, upstream, pc_connected : -> Bool, relay_host : Frame::RelayHost,
+    ) : Frame::DashboardSettings
       hooks = Frame::DashboardSettings::Hooks.new
       hooks.observed_apps = -> { core.relay.observed_apps }
       hooks.desktop_status = -> do
@@ -270,7 +273,7 @@ module KxNotifyUtilsFrame
       Frame::DashboardSettings.new(
         -> { parts.config },
         translate,
-        ->(updated : Frame::Config) { change_config(parts, core, updated, upstream, pc_connected, recent) },
+        ->(updated : Frame::Config) { change_config(parts, core, updated, upstream, pc_connected, relay_host) },
         VERSION,
         hooks,
       )
@@ -282,7 +285,9 @@ module KxNotifyUtilsFrame
     # 書き出すのは、いまの設定ファイルへ、画面で変えた項目だけを載せたものである。
     # 常駐の持っている設定の全体で置き換えると、起動のあとに手で書き換えた項目を失う。
     # 手で書き換えたほかの項目は、ファイルには残るが、起動し直すまで動作には表れない。
-    private def change_config(parts : Parts, core : Core, updated : Frame::Config, upstream, pc_connected : -> Bool, recent) : String?
+    private def change_config(
+      parts : Parts, core : Core, updated : Frame::Config, upstream, pc_connected : -> Bool, relay_host : Frame::RelayHost,
+    ) : String?
       previous = parts.config
       return nil if updated.to_json == previous.to_json
 
@@ -313,18 +318,13 @@ module KxNotifyUtilsFrame
       end
 
       # 中継を始め直すと、つながっている PC 版は切れてつなぎ直す。広告だけの変更では中継に触らない。
+      # ポートを取れなくても常駐は続ける。終えると、ダッシュボードから元へ戻せなくなる。
       if relay_changed?(previous, updated)
-        parts.advertiser.try(&.stop)
-        parts.advertiser = nil
-        parts.server.try(&.stop)
-        parts.server = restart_relay(updated, upstream, recent)
-      end
-      # 件名の印は、動いている中継へそのまま渡す。次の通知から使われ、PC 版との接続は切れない。
-      parts.server.try(&.title_prefix=(updated.relay.title_prefix))
-      if relay_changed?(previous, updated) || previous.relay.advertise != updated.relay.advertise
-        parts.advertiser.try(&.stop)
-        parts.advertiser = parts.server ? build_advertiser(updated) : nil
-        parts.advertiser.try(&.start)
+        relay_host.start(updated.relay)
+      else
+        # 件名の印は、動いている中継へそのまま渡す。次の通知から使われ、PC 版との接続は切れない。
+        relay_host.title_prefix = updated.relay.title_prefix
+        relay_host.advertise = updated.relay.advertise if previous.relay.advertise != updated.relay.advertise
       end
 
       # フィルタ、既定の通知設定、アプリ別ルールは、設定の差し替え 1 回で次の通知から使われる。
@@ -366,40 +366,6 @@ module KxNotifyUtilsFrame
         guard("通知元 #{replacement.source_id} の開始") { replacement.start }
       end
       replacement
-    end
-
-    # 中継を作って待ち受けを始める。待ち受けられなければ Socket::Error を投げる。
-    private def start_relay(config, upstream, recent) : FrameRelay::Server
-      relay = FrameRelay::Server.new(upstream, config.relay.token, config.relay.port, VERSION)
-      relay.title_prefix = config.relay.title_prefix
-      relay.on_forwarded = ->(text : String) do
-        FrameRelay::Filter.notification(text).try do |(title, body)|
-          recent.add(title, Dashboard::RecentEntry::Origin::Pc, body: body)
-        end
-        nil
-      end
-      relay.start
-      relay
-    end
-
-    # 設定を変えたあとに中継を始め直す。始められなければ nil を返し、常駐は続ける。
-    #
-    # 起動のときと違って、ここで常駐を終えない。終えると、ダッシュボードから元へ戻せなくなる。
-    private def restart_relay(config, upstream, recent) : FrameRelay::Server?
-      return nil unless config.relay.enabled
-
-      if config.relay.token.empty?
-        Log.error { "共有トークンが設定されていないため、中継を始めない。`#{Frame::Paths::EXECUTABLE_NAME} install` を実行する必要がある" }
-        return nil
-      end
-      start_relay(config, upstream, recent)
-    rescue exception : Socket::Error
-      Log.error(exception: exception) { "中継のポート #{config.relay.port} で待ち受けられなかった" }
-      nil
-    end
-
-    private def build_advertiser(config) : FrameRelay::Advertiser?
-      FrameRelay::Advertiser.new(config.relay.port, VERSION) if config.relay.advertise
     end
 
     # 中継を作り直す必要のある変更か。

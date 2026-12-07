@@ -172,4 +172,20 @@ describe XSOverlay::Settings do
     XSOverlay::Settings.validate(JSON.parse(%({"frame_relay_port": 0}))).should_not be_empty
     XSOverlay::Settings.validate(JSON.parse(%({"frame_relay_port": 42071}))).should be_empty
   end
+
+  it "中継の既定のポートは、XSOverlay の使うポートから離してある" do
+    XSOverlay::Settings.new.frame_relay_port.should eq XSOverlay::Settings::DEFAULT_FRAME_RELAY_PORT
+    (42000..42999).includes?(XSOverlay::Settings::DEFAULT_FRAME_RELAY_PORT).should be_false
+  end
+
+  it "前の版の既定のポート（42071）は、いまの既定へ読み替える" do
+    settings = XSOverlay::Settings.from_section(JSON.parse(%({"frame_relay_port": 42071})))
+    settings.frame_relay_port.should eq XSOverlay::Settings::DEFAULT_FRAME_RELAY_PORT
+    # 読み替えたあとに書き出すと、設定ファイルにも新しい値が残る。
+    JSON.parse(settings.to_json)["frame_relay_port"].as_i.should eq XSOverlay::Settings::DEFAULT_FRAME_RELAY_PORT
+  end
+
+  it "自分で決めたポートは読み替えない" do
+    XSOverlay::Settings.from_section(JSON.parse(%({"frame_relay_port": 50000}))).frame_relay_port.should eq 50000
+  end
 end

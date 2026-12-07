@@ -19,7 +19,7 @@ private class FixedLocator < FrameRelay::Locator
   end
 end
 
-private def relay_settings(frame_host = "frame.local", port = 42071, token = TOKEN) : XSOverlay::Settings
+private def relay_settings(frame_host = "frame.local", port = 24207, token = TOKEN) : XSOverlay::Settings
   XSOverlay::Settings.from_json(
     {"frame_host" => frame_host, "frame_relay_port" => port, "frame_token" => token}.to_json)
 end
@@ -55,26 +55,26 @@ describe XSOverlay::RelayRepository do
     end
 
     it "見つからなければ、設定のホストとポートへつなぐ" do
-      repository = XSOverlay::RelayRepository.new(relay_settings("my-frame.local", 42071), FixedLocator.new, "1.0.0")
+      repository = XSOverlay::RelayRepository.new(relay_settings("my-frame.local", 24207), FixedLocator.new, "1.0.0")
 
-      repository.endpoint.should eq "ws://my-frame.local:42071/?client=KxNotifyUtils&token=#{TOKEN}"
+      repository.endpoint.should eq "ws://my-frame.local:24207/?client=KxNotifyUtils&token=#{TOKEN}"
     end
 
     it "見つけた中継につながらなければ、次は設定のホストを試し、その次は探し直す" do
       locator = FixedLocator.new(FrameRelay::Location.new("192.168.1.8", 42099))
-      repository = XSOverlay::RelayRepository.new(relay_settings("my-frame.local", 42071), locator, "1.0.0")
+      repository = XSOverlay::RelayRepository.new(relay_settings("my-frame.local", 24207), locator, "1.0.0")
 
       repository.endpoint.should start_with "ws://192.168.1.8:42099/"
-      repository.endpoint.should start_with "ws://my-frame.local:42071/"
+      repository.endpoint.should start_with "ws://my-frame.local:24207/"
       repository.endpoint.should start_with "ws://192.168.1.8:42099/"
       locator.calls.should eq 2
     end
 
     it "IPv6 のアドレスは角括弧で囲む" do
-      locator = FixedLocator.new(FrameRelay::Location.new("fe80::1", 42071))
+      locator = FixedLocator.new(FrameRelay::Location.new("fe80::1", 24207))
       repository = XSOverlay::RelayRepository.new(relay_settings, locator, "1.0.0")
 
-      repository.endpoint.should start_with "ws://[fe80::1]:42071/"
+      repository.endpoint.should start_with "ws://[fe80::1]:24207/"
     end
   end
 

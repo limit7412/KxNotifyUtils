@@ -48,7 +48,8 @@ module FrameRelay
       address = server.bind_tcp(@bind, @port)
       @server = server
       @port = address.port
-      spawn(name: "frame-relay-server") { server.listen }
+      # 始めた直後に止められると、この fiber が動く前にサーバーが閉じている。
+      spawn(name: "frame-relay-server") { server.listen unless server.closed? }
       Log.info { "中継を待ち受ける: #{@bind}:#{@port}" }
       @port
     end

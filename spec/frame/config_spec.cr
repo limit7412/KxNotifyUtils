@@ -120,12 +120,40 @@ describe Frame::Config do
         JSON
 
       config = Frame::Config.load(path)
+      # 前の版の既定のポートは XSOverlay と重なるので、いまの既定へ読み替える。
+      config.relay.port.should eq FrameRelay::DEFAULT_PORT
+      config.relay.token.should eq "abcdefghijklmnop"
       config.battery.low_percent.should eq 25
       config.service_status.enabled.should be_false
       config.service_status.service_enabled?("vrchat").should be_true
       config.desktop.enabled.should be_true
       config.rules.should be_empty
       config.language.should eq "auto"
+    end
+  end
+
+  it "中継の既定のポートは、XSOverlay の使うポートと重ならない" do
+    [42069, 42070, 42071].should_not contain(FrameRelay::DEFAULT_PORT)
+    FrameRelay::LEGACY_PORT.should eq 42071
+  end
+
+  it "読み替えたポートは、書き出すと設定ファイルにも残る" do
+    with_directory do |directory|
+      path = File.join(directory, "frame.json")
+      File.write(path, %({"relay": {"port": 42071, "token": "abcdefghijklmnop"}}))
+
+      Frame::Config.load(path).save(path)
+
+      JSON.parse(File.read(path))["relay"]["port"].as_i.should eq FrameRelay::DEFAULT_PORT
+    end
+  end
+
+  it "自分で決めた中継のポートは読み替えない" do
+    with_directory do |directory|
+      path = File.join(directory, "frame.json")
+      File.write(path, %({"relay": {"port": 50000}}))
+
+      Frame::Config.load(path).relay.port.should eq 50000
     end
   end
 

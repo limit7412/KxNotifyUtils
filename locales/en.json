@@ -36,6 +36,7 @@
   "dashboard.pc.title": "Relay from the PC",
   "dashboard.pc.disabled": "Disabled",
   "dashboard.pc.waiting": "Waiting (port {port})",
+  "dashboard.pc.unavailable": "Cannot listen on port {port}",
   "dashboard.pc.connected": "{count} connected",
   "dashboard.battery.title": "Battery",
   "dashboard.battery.unknown": "Unavailable",
