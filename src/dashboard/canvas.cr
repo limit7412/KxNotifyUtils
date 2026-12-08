@@ -36,6 +36,15 @@ module Dashboard
     abstract def width : Int32
     abstract def height : Int32
 
+    # rgba が返す画素の数。座標より細かく描く実装では、width と height より大きい。
+    def pixel_width : Int32
+      width
+    end
+
+    def pixel_height : Int32
+      height
+    end
+
     # 全体を塗る。
     abstract def clear(color : Color) : Nil
 

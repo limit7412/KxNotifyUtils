@@ -32,7 +32,9 @@ require "../src/dashboard/view"
 
 {% if flag?(:windows) %}
   def preview_canvas(width = Dashboard::View::WIDTH, height = Dashboard::View::HEIGHT) : Dashboard::GdiplusCanvas
-    canvas = Dashboard::GdiplusCanvas.create(width, height)
+    # 画面は実機と同じ倍率で描く。アイコンなど、ほかの大きさのものは等倍のままにする。
+    scale = width == Dashboard::View::WIDTH ? Dashboard::View::PC_PIXEL_SCALE : 1
+    canvas = Dashboard::GdiplusCanvas.create(width, height, scale)
     abort "GDI+ を使えなかった" unless canvas
     canvas.font_family = Runtime::I18n.t("dashboard.font_family_windows")
     canvas

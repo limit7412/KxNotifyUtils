@@ -173,6 +173,8 @@ crystal run scripts/preview_dashboard.cr -- /tmp/dashboard
 Frame 版と PC 版の両方の場面を、動かしている OS の描画先で描く。Linux では libcairo、Windows では GDI+ である。
 画面の組み立ては同じなので、配置と文字の収まりはどちらの OS でも確かめられる。
 PC 版の実際の字形と文字の幅は GDI+ でしか分からないため、Windows の CI がこのスクリプトを動かし、描いた PNG を成果物（`dashboard-preview`）に残す。
+PC 版の画面は、座標の 2 倍の画素（2048×1280）で描く。等倍では、ダッシュボードで引き伸ばされた字の輪郭がにじんだためである。
+書体は `locales` の `dashboard.font_family_windows` に、試す順にコンマで区切って並べる。CI のランナーに無い書体は飛ばされるので、成果物の字形が利用者の環境と同じとは限らない。
 
 `shards install` は CI で試し直すようにしてある。
 uing の postinstall が libui-ng の静的ライブラリを GitHub から取得しており、この取得は落ちることがあるためである。
