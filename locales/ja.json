@@ -28,7 +28,7 @@
   "notify.frame_battery.app_name": "Steam Frame のバッテリー",
   "dashboard.tab_name": "KxNotifyUtils",
   "dashboard.font_family": "Noto Sans CJK JP",
-  "dashboard.font_family_windows": "Yu Gothic UI",
+  "dashboard.font_family_windows": "BIZ UDPGothic, Meiryo UI, Yu Gothic UI",
   "dashboard.version": "バージョン {version}",
   "dashboard.xsoverlay.title": "XSOverlay",
   "dashboard.xsoverlay.connected": "接続しています",

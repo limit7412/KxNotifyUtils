@@ -793,6 +793,52 @@ end
       canvas.text_width("ABC", 20.0).should be > 0.0
     end
 
+    it "並べた書体を前から順に試す" do
+      Dashboard::GdiplusCanvas.font_candidates("BIZ UDPGothic, Meiryo UI ,,Yu Gothic UI")
+        .should eq ["BIZ UDPGothic", "Meiryo UI", "Yu Gothic UI"]
+
+      only = Dashboard::GdiplusCanvas.create(256, 64).not_nil!
+      only.font_family = "Segoe UI"
+      listed = Dashboard::GdiplusCanvas.create(256, 64).not_nil!
+      listed.font_family = "KxNotifyUtils No Such Font, Segoe UI"
+      listed.text_width("Dashboard", 20.0).should eq only.text_width("Dashboard", 20.0)
+    end
+
+    it "倍率を付けると、同じ座標のまま画素を増やして描く" do
+      canvas = Dashboard::GdiplusCanvas.create(64, 32, 2).not_nil!
+      canvas.width.should eq 64
+      canvas.height.should eq 32
+      canvas.pixel_width.should eq 128
+      canvas.pixel_height.should eq 64
+
+      background = {0x11_u8, 0x22_u8, 0x33_u8, 0xff_u8}
+      filled = {0xaa_u8, 0xbb_u8, 0xcc_u8, 0xff_u8}
+      canvas.clear(Dashboard::Color.hex(0x112233))
+      canvas.fill_rect(8.0, 8.0, 16.0, 16.0, Dashboard::Color.hex(0xaabbcc))
+      pixels = canvas.rgba
+      pixels.size.should eq 128 * 64 * 4
+      gdiplus_pixel(pixels, 128, 15, 32).should eq background
+      gdiplus_pixel(pixels, 128, 16, 32).should eq filled
+      gdiplus_pixel(pixels, 128, 47, 32).should eq filled
+      gdiplus_pixel(pixels, 128, 48, 32).should eq background
+
+      # 線の太さも倍率に従う。太さ 4 の横線は、画素では 8 行ぶんになる。
+      canvas.clear(Dashboard::Color.hex(0x112233))
+      canvas.line(0.0, 16.0, 64.0, 16.0, Dashboard::Color.hex(0xaabbcc), 4.0)
+      pixels = canvas.rgba
+      gdiplus_pixel(pixels, 128, 64, 27).should eq background
+      gdiplus_pixel(pixels, 128, 64, 28).should eq filled
+      gdiplus_pixel(pixels, 128, 64, 35).should eq filled
+      gdiplus_pixel(pixels, 128, 64, 36).should eq background
+    end
+
+    it "倍率を付けても、文字の幅は座標の単位で測る" do
+      plain = Dashboard::GdiplusCanvas.create(256, 64).not_nil!
+      doubled = Dashboard::GdiplusCanvas.create(256, 64, 2).not_nil!
+      width = plain.text_width("通知 ABC", 20.0)
+      doubled.text_width("通知 ABC", 20.0).should be_close(width, width * 0.1)
+    end
+
     it "タブのアイコンを、角を透かして描く" do
       size = Dashboard::Icon::SIZE
       canvas = Dashboard::GdiplusCanvas.create(size, size).not_nil!

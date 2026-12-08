@@ -280,7 +280,7 @@ module Dashboard
       return unless canvas
 
       Icon.render(canvas, @icon_inverted)
-      unless @repository.set_thumbnail(canvas.rgba, canvas.width, canvas.height)
+      unless @repository.set_thumbnail(canvas.rgba, canvas.pixel_width, canvas.pixel_height)
         Log.warn { "ダッシュボードのタブのアイコンを渡せなかった" }
       end
     end
@@ -307,7 +307,7 @@ module Dashboard
       end
 
       hits = @view.render(canvas, snapshot, @page, @tab, @scroll, notice, @detail)
-      if @repository.set_raw(handle, canvas.rgba, canvas.width, canvas.height)
+      if @repository.set_raw(handle, canvas.rgba, canvas.pixel_width, canvas.pixel_height)
         # 押せる場所は、画面を渡せたときだけ差し替える。
         # 渡せなかった間は前の画面が出たままなので、押された位置もその画面の場所と突き合わせる。
         @hits = hits

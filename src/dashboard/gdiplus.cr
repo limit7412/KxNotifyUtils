@@ -14,16 +14,21 @@ module Dashboard
 
     # PixelFormat32bppARGB。メモリ上は B、G、R、A の順で、色は乗算済みでない。
     PIXEL_FORMAT_32BPP_ARGB = 0x26200A
-    # UnitPixel
+    # UnitWorld と UnitPixel。線の太さは UnitWorld で渡し、描く倍率に従わせる。
+    UNIT_WORLD = 0
     UNIT_PIXEL = 2
     # SmoothingModeAntiAlias
     SMOOTHING_ANTI_ALIAS = 4
-    # TextRenderingHintAntiAlias。ClearType は背景が決まっている前提の描き方であり、画素として渡す用途に合わない。
-    TEXT_ANTI_ALIAS = 4
+    # TextRenderingHintAntiAliasGridFit。字の線を画素の境目へ寄せてから、縁をなめらかにする。
+    # 寄せない描き方（TextRenderingHintAntiAlias）では、細い線が 2 つの画素にまたがって淡くなる。
+    # ClearType は背景が決まっている前提の描き方であり、画素として渡す用途に合わない。
+    TEXT_ANTI_ALIAS_GRID_FIT = 3
     # PixelOffsetModeHalf。整数の座標を画素の境目に置く。cairo と同じ置き方である。
     PIXEL_OFFSET_HALF = 4
     # FillModeAlternate
     FILL_ALTERNATE = 0
+    # MatrixOrderPrepend
+    MATRIX_ORDER_PREPEND = 0
     # FlushIntentionSync
     FLUSH_SYNC = 1
 
@@ -64,6 +69,7 @@ module Dashboard
     fun get_image_graphics_context = GdipGetImageGraphicsContext(image : Void*, graphics : Void**) : Status
     fun delete_graphics = GdipDeleteGraphics(graphics : Void*) : Status
     fun flush = GdipFlush(graphics : Void*, intention : Int32) : Status
+    fun scale_world_transform = GdipScaleWorldTransform(graphics : Void*, sx : Float32, sy : Float32, order : Int32) : Status
     fun set_smoothing_mode = GdipSetSmoothingMode(graphics : Void*, mode : Int32) : Status
     fun set_text_rendering_hint = GdipSetTextRenderingHint(graphics : Void*, hint : Int32) : Status
     fun set_pixel_offset_mode = GdipSetPixelOffsetMode(graphics : Void*, mode : Int32) : Status
@@ -140,13 +146,20 @@ module Dashboard
     end
 
     # 描画先を作る。GDI+ を使えなければ nil を返す。
-    def self.create(width : Int32, height : Int32) : GdiplusCanvas?
+    #
+    # width と height は、描く側が使う座標の大きさである。画素は縦横とも scale 倍の数だけ持つ。
+    # SteamVR のダッシュボードは画面を大きく引き伸ばして見せるので、座標と同じ数の画素では字の輪郭がにじむ。
+    # scale を 2 にすると、同じ配置のまま 4 倍の画素で描く。
+    def self.create(width : Int32, height : Int32, scale : Int32 = 1) : GdiplusCanvas?
       return nil unless start
+      return nil unless scale >= 1
 
-      pixels = Bytes.new(width * height * 4)
+      pixel_width = width * scale
+      pixel_height = height * scale
+      pixels = Bytes.new(pixel_width * pixel_height * 4)
       bitmap = Pointer(Void).null
       status = LibGdiplus.create_bitmap_from_scan0(
-        width, height, width * 4, LibGdiplus::PIXEL_FORMAT_32BPP_ARGB, pixels.to_unsafe, pointerof(bitmap))
+        pixel_width, pixel_height, pixel_width * 4, LibGdiplus::PIXEL_FORMAT_32BPP_ARGB, pixels.to_unsafe, pointerof(bitmap))
       return failed("GdipCreateBitmapFromScan0", status) unless status == LibGdiplus::OK
 
       graphics = Pointer(Void).null
@@ -162,7 +175,7 @@ module Dashboard
         LibGdiplus.dispose_image(bitmap)
         return nil
       end
-      new(width, height, pixels, bitmap, graphics, format)
+      new(width, height, scale, pixels, bitmap, graphics, format)
     end
 
     # 文字の配置の決まり。
@@ -193,15 +206,27 @@ module Dashboard
     getter width : Int32
     getter height : Int32
 
-    protected def initialize(@width : Int32, @height : Int32, @pixels : Bytes, @bitmap : Void*, @graphics : Void*, @format : Void*)
+    def pixel_width : Int32
+      @width * @scale
+    end
+
+    def pixel_height : Int32
+      @height * @scale
+    end
+
+    protected def initialize(@width : Int32, @height : Int32, @scale : Int32, @pixels : Bytes, @bitmap : Void*, @graphics : Void*, @format : Void*)
       @family = Pointer(Void).null
       # @family が GDI+ の共有の書体（既定のサンセリフ）か。共有のものは解放しない。
       @family_shared = false
       @family_name = nil.as(String?)
       self.font_family = FONT_FAMILY
       LibGdiplus.set_smoothing_mode(@graphics, LibGdiplus::SMOOTHING_ANTI_ALIAS)
-      LibGdiplus.set_text_rendering_hint(@graphics, LibGdiplus::TEXT_ANTI_ALIAS)
+      LibGdiplus.set_text_rendering_hint(@graphics, LibGdiplus::TEXT_ANTI_ALIAS_GRID_FIT)
       LibGdiplus.set_pixel_offset_mode(@graphics, LibGdiplus::PIXEL_OFFSET_HALF)
+      # 以後に渡す座標、字の大きさ、線の太さを、まとめて scale 倍にして描かせる。
+      unless @scale == 1
+        LibGdiplus.scale_world_transform(@graphics, @scale.to_f32, @scale.to_f32, LibGdiplus::MATRIX_ORDER_PREPEND)
+      end
     end
 
     def finalize
@@ -277,7 +302,7 @@ module Dashboard
       pixels = Bytes.new(@pixels.size)
       source = @pixels.to_unsafe
       target = pixels.to_unsafe
-      (@width * @height).times do |index|
+      (pixel_width * pixel_height).times do |index|
         offset = index * 4
         # B、G、R、A の順を R、G、B、A へ直す。色は乗算済みでないので、値はそのまま写す。
         target[offset] = source[offset + 2]
@@ -316,7 +341,7 @@ module Dashboard
 
     private def with_pen(color : Color, width : Float64, & : Void* ->) : Nil
       pen = Pointer(Void).null
-      return unless LibGdiplus.create_pen1(argb(color), width.to_f32, LibGdiplus::UNIT_PIXEL, pointerof(pen)) == LibGdiplus::OK
+      return unless LibGdiplus.create_pen1(argb(color), width.to_f32, LibGdiplus::UNIT_WORLD, pointerof(pen)) == LibGdiplus::OK
       begin
         yield pen
       ensure
@@ -364,15 +389,25 @@ module Dashboard
       end
     end
 
+    # font_family を、試す順の書体の名前へ分ける。
+    #
+    # font_family には、書体の名前をコンマで区切って並べられる。Windows の版によって入っている書体が違うので、
+    # 読みやすい書体を先に書き、どの版にもある書体を後ろに書く。
+    def self.font_candidates(font_family : String) : Array(String)
+      font_family.split(',').map(&.strip).reject(&.empty?)
+    end
+
     # font_family の名前から書体を引く。名前が変わったときだけ引き直す。
-    # 見つからなければ、GDI+ の既定のサンセリフを使う。
+    # 並べた名前を前から順に試し、最初に見つかった書体を使う。
+    # どれも見つからなければ、GDI+ の既定のサンセリフを使う。
     private def resolve_family : Void*
       return @family if @family_name == font_family
 
       release_family
       @family_name = font_family
       family = Pointer(Void).null
-      if LibGdiplus.create_font_family_from_name(font_family.to_utf16.to_unsafe, Pointer(Void).null, pointerof(family)) == LibGdiplus::OK
+      GdiplusCanvas.font_candidates(font_family).each do |name|
+        next unless LibGdiplus.create_font_family_from_name(name.to_utf16.to_unsafe, Pointer(Void).null, pointerof(family)) == LibGdiplus::OK
         @family = family
         return family
       end

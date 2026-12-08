@@ -12,6 +12,9 @@ module Dashboard
   class View
     WIDTH  = 1024
     HEIGHT =  640
+    # PC 版が描く画素の倍率。座標は WIDTH と HEIGHT のまま、縦横 2 倍の画素で描く。
+    # 等倍では、ダッシュボードで引き伸ばされた字の輪郭がにじんだ。
+    PC_PIXEL_SCALE = 2
 
     BACKGROUND = Color.hex(0x15171c)
     PANEL      = Color.hex(0x1f232b)

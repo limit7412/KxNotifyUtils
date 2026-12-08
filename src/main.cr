@@ -1464,7 +1464,8 @@ module KxNotifyUtils
         Dashboard::View.new(translate),
         Runtime::I18n.t("dashboard.tab_name"),
         -> do
-          canvas = @dashboard_canvas ||= Dashboard::GdiplusCanvas.create(Dashboard::View::WIDTH, Dashboard::View::HEIGHT)
+          canvas = @dashboard_canvas ||= Dashboard::GdiplusCanvas.create(
+            Dashboard::View::WIDTH, Dashboard::View::HEIGHT, Dashboard::View::PC_PIXEL_SCALE)
           canvas.try(&.font_family=(font))
           canvas.as(Dashboard::Canvas?)
         end,
