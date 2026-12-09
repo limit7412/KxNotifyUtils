@@ -435,7 +435,7 @@ module Dashboard
       end
 
       heading(t("settings.about.licenses"))
-      note(@licenses) unless @licenses.empty?
+      document(@licenses) unless @licenses.empty?
     end
 
     # トレイのメニューにある操作。設定ファイルには残らず、押したときに働く。

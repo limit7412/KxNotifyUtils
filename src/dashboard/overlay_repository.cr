@@ -7,7 +7,9 @@ module Dashboard
   # typed は、キーボードの完了が押されたときに打ってあった文字である。押されていなければ nil。
   # keyboard_closed は、キーボードが閉じたことを表す。完了を押さずに閉じたときも真になる。
   # closed は、ダッシュボードのアイコンに出る「閉じる」が押されたことを表す。
-  record Input, clicks : Array(Click), typed : String? = nil, keyboard_closed : Bool = false, closed : Bool = false
+  # scroll は、スティックやタッチパッドで送った量を、ホイールの刻みの数で表す。正は上（前）へ送る向きである。
+  record Input, clicks : Array(Click), typed : String? = nil, keyboard_closed : Bool = false, closed : Bool = false,
+    scroll : Float64 = 0.0
 
   # ダッシュボードのタブを SteamVR へ出す手段。
   #

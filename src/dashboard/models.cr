@@ -40,6 +40,8 @@ module Dashboard
     Optional
     # ボタン。on が偽なら押せない。
     Button
+    # 長い文を、枠の中で送って読む欄。枚の残りの高さを使う。PC 版の設定ウィンドウの、読み取り専用の複数行の欄にあたる。
+    Document
   end
 
   # 設定画面の 1 行。

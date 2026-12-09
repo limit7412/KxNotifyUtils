@@ -31,7 +31,13 @@ module Dashboard
       scale = LibOpenVROverlay::HmdVector2.new
       scale.v = StaticArray[width.to_f32, height.to_f32]
       mouse = Proc(UInt64, LibOpenVROverlay::HmdVector2*, Int32).new(table.value.set_overlay_mouse_scale, Pointer(Void).null)
-      mouse.call(handle, pointerof(scale))
+      error = mouse.call(handle, pointerof(scale))
+      return error unless error == LibOpenVROverlay::ERROR_NONE
+
+      # スティックやタッチパッドで送る操作も受け取る。受け取れなくても、画面のボタンで送れるので、失敗は返さない。
+      flag = Proc(UInt64, Int32, Bool, Int32).new(table.value.set_overlay_flag, Pointer(Void).null)
+      flag.call(handle, LibOpenVROverlay::OVERLAY_FLAG_SEND_VR_DISCRETE_SCROLL_EVENTS, true)
+      LibOpenVROverlay::ERROR_NONE
     end
 
     # ダッシュボードの下に並ぶアイコンへポインタを合わせたとき、SteamVR に「閉じる」のボタンを出させる。
@@ -44,7 +50,7 @@ module Dashboard
     # キーボードで打てる文字数の上限。GetKeyboardText へ渡す領域の大きさでもある。
     KEYBOARD_MAX_CHARS = 4096
 
-    # 溜まっているイベントを読み切り、押して離した位置と、キーボードの結果と、「閉じる」が押されたかを返す。
+    # 溜まっているイベントを読み切り、押して離した位置と、キーボードの結果と、「閉じる」が押されたかと、送った量を返す。
     def self.input(table : LibOpenVROverlay::IVROverlayFnTable*, handle : UInt64, height : Int32) : Input
       poll = Proc(UInt64, Void*, UInt32, Bool).new(table.value.poll_next_overlay_event, Pointer(Void).null)
       # 8 バイト境界に置く。Windows の VREvent_t は uint64 を含むので、その境界を前提に書き込まれる。
@@ -54,16 +60,29 @@ module Dashboard
       typed = nil.as(String?)
       closed = false
       overlay_closed = false
+      scrolled = 0.0
       while poll.call(handle, buffer.to_unsafe.as(Void*), EVENT_SIZE.to_u32)
         case IO::ByteFormat::SystemEndian.decode(UInt32, bytes[0, 4])
         when LibOpenVROverlay::EVENT_KEYBOARD_DONE   then typed = keyboard_text(table)
         when LibOpenVROverlay::EVENT_KEYBOARD_CLOSED then closed = true
         when LibOpenVROverlay::EVENT_OVERLAY_CLOSED  then overlay_closed = true
+        when LibOpenVROverlay::EVENT_SCROLL_DISCRETE then scrolled += scroll(bytes, DATA_OFFSET)
         else
           click(bytes, DATA_OFFSET, height).try { |value| found << value }
         end
       end
-      Input.new(found, typed, closed, overlay_closed)
+      Input.new(found, typed, closed, overlay_closed, scrolled)
+    end
+
+    # 送るイベント 1 つから、縦に送った量を取り出す。
+    #
+    # VREvent_Scroll_t は xdelta、ydelta の順の float である。縦だけを読む。
+    # 壊れた値（数でない、無限大）は 0 として扱う。足し合わせた量が以後ずっと壊れたままになるのを避ける。
+    def self.scroll(event : Bytes, data_offset : Int32) : Float64
+      return 0.0 if event.size < data_offset + 8
+
+      delta = IO::ByteFormat::SystemEndian.decode(Float32, event[data_offset + 4, 4]).to_f64
+      delta.finite? ? delta : 0.0
     end
 
     # キーボードを、このオーバーレイに向けて出す。

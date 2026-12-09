@@ -13,6 +13,7 @@
 #
 # 出力先を省くと tmp/dashboard-preview に書く。ファイル名は <言語>-<版>-<場面>.png である。
 # 設定のページは、場面の名前を settings-<タブの名前> にして書く。1 画面に収まらないタブは、2 枚目から -<何枚目か> を付ける。
+# 中で送れる欄（権利表記）があるタブは、欄を途中まで送った画面と終わりまで送った画面を、-inner-mid と -inner-end を付けて書く。
 # 通知の内容のページは <言語>-detail.png と <言語>-detail-long.png に書く。
 # タブのアイコンは icon.png に、プレリリースの版の色のものは icon-test.png に書く。
 require "file_utils"
@@ -204,6 +205,16 @@ Runtime::I18n::LOCALES.each_key do |code|
         view.render(canvas, snapshot, Dashboard::Page::Settings, tab.key, sheet)
         suffix = sheet.zero? ? "" : "-#{sheet + 1}"
         path = File.join(output, "#{code}-#{edition}-settings-#{tab.key}#{suffix}.png")
+        abort "#{path} へ書けなかった" unless canvas.write_png(path)
+        puts path
+      end
+      # 中で送れる欄があるタブは、欄を送った画面も描く。
+      next unless tab.settings.any?(&.kind.document?)
+      {12 => "mid", 9999 => "end"}.each do |inner, name|
+        canvas = preview_canvas
+        sheet = view.sheet_count(preview_canvas, snapshot, tab.key) - 1
+        view.render(canvas, snapshot, Dashboard::Page::Settings, tab.key, sheet, inner: inner)
+        path = File.join(output, "#{code}-#{edition}-settings-#{tab.key}-inner-#{name}.png")
         abort "#{path} へ書けなかった" unless canvas.write_png(path)
         puts path
       end

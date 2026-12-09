@@ -80,6 +80,8 @@ describe Dashboard::PcSettings do
     tabs["steamvr"].map(&.key).reject(&.empty?).should eq ["steamvr.register", "steamvr.unregister", "dashboard.enabled"]
     tabs["about"].map(&.key).reject(&.empty?).should eq ["open.repository", "update.check", "update.open", "update.action"]
     tabs["about"].map(&.label).should contain "LICENSE TEXT"
+    # 権利表記は、中で送れる欄で出す。行として並べると、情報のタブが表記の長さだけ枚に分かれる。
+    tabs["about"].find!(&.label.==("LICENSE TEXT")).kind.document?.should be_true
   end
 
   it "開いた直後は、保存していない変更が無い" do
@@ -457,7 +459,7 @@ describe Dashboard::PcSettings do
         end
       end
       tab.settings.each do |setting|
-        next if setting.kind.heading? || setting.kind.note?
+        next if setting.kind.heading? || setting.kind.note? || setting.kind.document?
         next if setting.kind.button? && !setting.on
         next if setting.kind.text? && setting.edit.nil?
         reachable = actions.any? do |action|
