@@ -55,6 +55,8 @@ module Dashboard
       # 中で送れる欄の、何行目から出しているか。
       @inner = 0
       @drawn_inner = 0
+      # 中で送れる欄をトリガーで掴んでいる間の、掴んだ位置。掴んでいなければ nil。
+      @grab = nil.as(Grab?)
       # キーボードで打っている項目の名前。打っていなければ nil。
       @editing = nil.as(String?)
       # 保存せずに戻ろうとしたことを、いちど知らせたか。知らせたあとにもういちど押すと、変更を捨てて戻る。
@@ -245,15 +247,68 @@ module Dashboard
       # 完了を押さずに閉じたときは、何も変えない。
       @editing = nil if input.keyboard_closed
 
-      input.clicks.each do |click|
-        hit = @hits.find(&.contains?(click.x, click.y))
-        next unless hit
-
-        act(hit.action)
-        acted = true
+      input.pointer.each do |event|
+        acted = true if point(event)
       end
       acted = true if scroll_document(input.scroll)
       acted
+    end
+
+    # 中で送れる欄を掴んだときの、レーザーの縦の位置と、そのとき出していた最初の行。
+    private record Grab, y : Float64, inner : Int32
+
+    # レーザーの動き 1 つを処理する。画面が変わるなら真を返す。
+    #
+    # 中で送れる欄の文の上でトリガーを引くと、欄を掴む。掴んでいる間は、レーザーを動かした分だけ欄を送る。
+    # 掴んだまま欄の外へ動かしても、離すまでは送り続ける。タブの外へ出たら手放す。
+    # 掴んでいて離したときは、離した位置のボタンを押さない。欄を送るつもりで動かした先に、たまたまボタンがあるだけである。
+    private def point(event : PointerEvent) : Bool
+      case event.kind
+      in .press?
+        area = @view.document_area
+        @grab = area && area.contains?(event.x, event.y) ? Grab.new(event.y, @inner) : nil
+        false
+      in .move?
+        drag(event.y)
+      in .leave?
+        @grab = nil
+        false
+      in .release?
+        if @grab
+          moved = drag(event.y)
+          @grab = nil
+          return moved
+        end
+        hit = @hits.find(&.contains?(event.x, event.y))
+        return false unless hit
+
+        act(hit.action)
+        true
+      end
+    end
+
+    # 掴んだ位置からレーザーを動かした分だけ、中で送れる欄を送る。位置が変わったら真を返す。
+    #
+    # 送る量は、掴んだときの位置から数える。前の拍からの差を足していくと、1 行に満たない動きが切り捨てられ、
+    # ゆっくり動かしたときに欄が動かない。
+    # 上へ動かすと文も上へ動き、先の行が出る。スマートフォンの画面を指で送るのと同じ向きである。
+    private def drag(y : Float64) : Bool
+      grab = @grab
+      return false unless grab
+      document = @view.document
+      area = @view.document_area
+      unless document && area
+        # 掴んでいる間に、欄の無い画面へ替わった。
+        @grab = nil
+        return false
+      end
+
+      lines = ((grab.y - y) / area.line_h).round.clamp(-document.last, document.last).to_i
+      target = (grab.inner + lines).clamp(0, document.last)
+      return false if target == @inner
+
+      @inner = target
+      true
     end
 
     # スティックで 1 刻み送ったときに動かす行数。
@@ -296,6 +351,7 @@ module Dashboard
       @tab = nil
       @scroll = 0
       @inner = 0
+      @grab = nil
       @editing = nil
       @close_warned = false
       @detail = nil
@@ -367,6 +423,7 @@ module Dashboard
       @handle.try { |handle| @repository.destroy(handle) }
       @handle = nil
       @drawn = nil
+      @grab = nil
       @hits.clear
       @repository.close
     end

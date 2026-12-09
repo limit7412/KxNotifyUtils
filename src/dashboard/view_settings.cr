@@ -211,6 +211,17 @@ module Dashboard
     record DocumentState, first : Int32, last : Int32
     getter document : DocumentState?
 
+    # 直前の render で描いた、中で送れる欄の文の範囲。欄を描かなかったときは nil である。
+    #
+    # トリガーで掴んで送れる範囲を表す。右端の送るボタンとつまみの列は入れない。そこは押す場所である。
+    # line_h は 1 行の高さで、掴んで動かした距離を行数へ直すのに使う。
+    record DocumentArea, x : Float64, y : Float64, w : Float64, h : Float64, line_h : Float64 do
+      def contains?(px : Float64, py : Float64) : Bool
+        px >= x && px < x + w && py >= y && py < y + h
+      end
+    end
+    getter document_area : DocumentArea?
+
     # 中で送れる欄。枠の中に文を行の単位で出し、右端のボタンで送る。
     #
     # 送る単位は行にする。行の途中で切れた字を描かずに済み、枠の外を切り落とす機能が Canvas に要らない。
@@ -225,6 +236,7 @@ module Dashboard
       last = Math.max(placed.lines.size - visible, 0)
       first = inner.clamp(0, last)
       @document = DocumentState.new(first, last)
+      @document_area = DocumentArea.new(MARGIN, y, width - DOCUMENT_BAR_W - DOCUMENT_PAD, height, NOTE_LINE_H)
       placed.lines[first, visible].each_with_index do |line, number|
         canvas.text(MARGIN + DOCUMENT_PAD + 4.0, y + DOCUMENT_PAD + NOTE_LINE_H * (number + 0.5), line, SMALL_SIZE, TEXT)
       end
