@@ -105,11 +105,15 @@ private class PointerOverlay < Dashboard::OverlayRepository
   getter keyboards = [] of {String, String, Bool}
   property? accept_keyboard : Bool = true
 
+  # 次に読まれたときに返す、スティックで送った量。
+  property scrolled : Float64 = 0.0
+
   def input(handle : UInt64, height : Int32) : Dashboard::Input
-    found = Dashboard::Input.new(@pending.dup, @typed, keyboard_closed?)
+    found = Dashboard::Input.new(@pending.dup, @typed, keyboard_closed?, scroll: @scrolled)
     @pending.clear
     @typed = nil
     @keyboard_closed = false
+    @scrolled = 0.0
     found
   end
 
@@ -1374,5 +1378,208 @@ describe "直近の通知の内容" do
     FrameRelay::Filter.notification_title(text).should eq "件名だけ"
     FrameRelay::Filter.notification(%({"command": "Other"})).should be_nil
     FrameRelay::Filter.notification("{ broken").should be_nil
+  end
+end
+
+# 中で送れる欄に出す、行ごとに見分けられる長い文。
+private def document_text(lines : Int32) : String
+  Array.new(lines) { |index| "表記 #{index}" }.join("\n")
+end
+
+private def document_tabs(lines : Int32 = 60, before : Int32 = 0) : Array(Dashboard::SettingsTab)
+  rows = many_settings(before)
+  rows << Dashboard::Setting.new("", "ライセンス", Dashboard::SettingKind::Heading)
+  rows << Dashboard::Setting.new("", document_text(lines), Dashboard::SettingKind::Document)
+  [
+    Dashboard::SettingsTab.new("first", "最初", rows),
+    Dashboard::SettingsTab.new("second", "次", sample_settings),
+  ]
+end
+
+private def document_render(view : Dashboard::View, tabs : Array(Dashboard::SettingsTab), inner : Int32 = 0, sheet : Int32 = 0)
+  canvas = Dashboard::SettingsSpecCanvas.new
+  hits = view.render(canvas, bar_snapshot([] of Dashboard::Setting).copy_with(settings: tabs), Dashboard::Page::Settings, "first", sheet, inner: inner)
+  {canvas.texts.select(&.starts_with?("表記 ")), hits}
+end
+
+describe "設定のページの、中で送れる欄" do
+  before_each { Runtime::I18n.locale = "ja" }
+
+  it "文を先頭から欄に入るだけ出し、下へ送るボタンだけを押せる" do
+    view = settings_view
+    shown, hits = document_render(view, document_tabs)
+
+    shown.first.should eq "表記 0"
+    shown.size.should be < 60
+    shown.should eq Array.new(shown.size) { |index| "表記 #{index}" }
+    # 1 回で、見えている行数より 1 行少なく送る。前の画面の最後の行が、次の画面の先頭に残る。
+    hits.map(&.action).select(&.starts_with?("inner:")).should eq ["inner:#{shown.size - 1}"]
+    view.document.should eq Dashboard::View::DocumentState.new(0, 60 - shown.size)
+    # 枚は 1 つなので、枚送りは出ない。
+    hits.any?(&.action.starts_with?("scroll:")).should be_false
+  end
+
+  it "途中では上下どちらへも送れ、終わりでは上へだけ送れる" do
+    view = settings_view
+    visible = document_render(view, document_tabs)[0].size
+    step = visible - 1
+
+    shown, hits = document_render(view, document_tabs, inner: step)
+    shown.first.should eq "表記 #{step}"
+    hits.map(&.action).select(&.starts_with?("inner:")).should eq ["inner:0", "inner:#{step * 2}"]
+
+    last = 60 - visible
+    shown, hits = document_render(view, document_tabs, inner: 9999)
+    shown.first.should eq "表記 #{last}"
+    shown.last.should eq "表記 59"
+    hits.map(&.action).select(&.starts_with?("inner:")).should eq ["inner:#{last - step}"]
+    view.document.should eq Dashboard::View::DocumentState.new(last, last)
+  end
+
+  it "欄に収まる文では、送るボタンを出さない" do
+    view = settings_view
+    shown, hits = document_render(view, document_tabs(lines: 3))
+
+    shown.should eq ["表記 0", "表記 1", "表記 2"]
+    hits.any?(&.action.starts_with?("inner:")).should be_false
+    view.document.should eq Dashboard::View::DocumentState.new(0, 0)
+  end
+
+  it "残りの高さが足りなければ、見出しごと次の枚へ送る" do
+    view = settings_view
+    tabs = document_tabs(before: 7)
+    snapshot = settings_snapshot(tabs: tabs)
+    view.sheet_count(Dashboard::SettingsSpecCanvas.new, snapshot, "first").should eq 2
+
+    canvas = Dashboard::SettingsSpecCanvas.new
+    view.render(canvas, snapshot, Dashboard::Page::Settings, "first", 0)
+    canvas.texts.should_not contain "ライセンス"
+    view.document.should be_nil
+
+    canvas = Dashboard::SettingsSpecCanvas.new
+    view.render(canvas, snapshot, Dashboard::Page::Settings, "first", 1)
+    canvas.texts.should contain "ライセンス"
+    canvas.texts.should contain "表記 0"
+  end
+
+  it "欄の無い画面を描いたら、欄の様子を持ち越さない" do
+    view = settings_view
+    document_render(view, document_tabs)
+    view.document.should_not be_nil
+    view.render(Dashboard::SettingsSpecCanvas.new, settings_snapshot(tabs: document_tabs), Dashboard::Page::Status)
+    view.document.should be_nil
+  end
+end
+
+describe "中で送れる欄を送る操作" do
+  before_each { Runtime::I18n.locale = "ja" }
+
+  it "送るボタンで送り、保存では位置を保ち、タブを替えると先頭へ戻る" do
+    overlay = PointerOverlay.new
+    tabs = document_tabs
+    snapshot = bar_snapshot([] of Dashboard::Setting).copy_with(settings: tabs)
+    usecase = Dashboard::Usecase.new(overlay, settings_view, "KxNotifyUtils",
+      -> { Dashboard::SettingsSpecCanvas.new.as(Dashboard::Canvas?) }, -> { snapshot })
+    now = Time.instant
+    usecase.tick(now)
+    usecase.act(Dashboard::View::ACTION_OPEN_SETTINGS)
+    usecase.tick(now + 2.seconds)
+    frames = overlay.frames
+
+    page = settings_view.render(Dashboard::SettingsSpecCanvas.new, snapshot, Dashboard::Page::Settings)
+    down = page.find!(&.action.starts_with?("inner:"))
+    overlay.pending << center(down)
+    usecase.tick(now + 2100.milliseconds)
+    usecase.inner.should eq down.action.lchop("inner:").to_i
+    usecase.inner.should be > 0
+    overlay.frames.should eq frames + 1
+
+    moved = usecase.inner
+    usecase.act(Dashboard::View.set_action(Dashboard::SETTINGS_SAVE, 0))
+    usecase.inner.should eq moved
+
+    usecase.act("tab:second")
+    usecase.inner.should eq 0
+  end
+
+  it "スティックで送った量だけ動かし、欄の端で止める" do
+    overlay = PointerOverlay.new
+    snapshot = settings_snapshot(tabs: document_tabs)
+    view = settings_view
+    usecase = Dashboard::Usecase.new(overlay, view, "KxNotifyUtils",
+      -> { Dashboard::SettingsSpecCanvas.new.as(Dashboard::Canvas?) }, -> { snapshot })
+    now = Time.instant
+    usecase.tick(now)
+    usecase.act(Dashboard::View::ACTION_OPEN_SETTINGS)
+    usecase.tick(now + 2.seconds)
+    last = view.document.not_nil!.last
+    frames = overlay.frames
+
+    # 負は下（先）へ送る向きである。
+    overlay.scrolled = -1.0
+    usecase.tick(now + 2100.milliseconds)
+    usecase.inner.should eq Dashboard::Usecase::SCROLL_LINES
+    overlay.frames.should eq frames + 1
+
+    overlay.scrolled = 2.0
+    usecase.tick(now + 2200.milliseconds)
+    usecase.inner.should eq 0
+
+    # 先頭でさらに上へ送っても動かず、描き直しもしない。
+    frames = overlay.frames
+    overlay.scrolled = 1.0
+    usecase.tick(now + 2300.milliseconds)
+    usecase.inner.should eq 0
+    overlay.frames.should eq frames
+
+    overlay.scrolled = -1000.0
+    usecase.tick(now + 2400.milliseconds)
+    usecase.inner.should eq last
+  end
+
+  it "欄の出ていない画面では、スティックで送っても何もしない" do
+    overlay = PointerOverlay.new
+    usecase = Dashboard::Usecase.new(overlay, settings_view, "KxNotifyUtils",
+      -> { Dashboard::SettingsSpecCanvas.new.as(Dashboard::Canvas?) }, -> { settings_snapshot(tabs: document_tabs) })
+    now = Time.instant
+    usecase.tick(now)
+    frames = overlay.frames
+
+    overlay.scrolled = -3.0
+    usecase.tick(now + 100.milliseconds)
+    usecase.inner.should eq 0
+    overlay.frames.should eq frames
+  end
+
+  it "欄の終わりを越えて頼まれた位置は、出した位置へ合わせる" do
+    view = settings_view
+    usecase = Dashboard::Usecase.new(PointerOverlay.new, view, "KxNotifyUtils",
+      -> { Dashboard::SettingsSpecCanvas.new.as(Dashboard::Canvas?) }, -> { settings_snapshot(tabs: document_tabs) })
+    now = Time.instant
+    usecase.tick(now)
+    usecase.act(Dashboard::View::ACTION_OPEN_SETTINGS)
+    usecase.act("inner:9999")
+    usecase.tick(now + 2.seconds)
+    usecase.inner.should eq view.document.not_nil!.last
+  end
+end
+
+describe "スティックで送る操作の受け取り" do
+  it "レーザーで押せるようにするときに、送るイベントも頼む" do
+    FakePointerCalls.flags.clear
+    Dashboard::OverlayPointer.enable(FakePointerCalls.table, 7_u64, 1024, 640).should eq 0
+    FakePointerCalls.flags.should eq [{1 << 6, true}]
+  end
+
+  it "送るイベントの縦の量を足し合わせ、ほかの入力と一緒に返す" do
+    FakePointerCalls.events.clear
+    FakePointerCalls.events << {305_u32, 9.0_f32, -1.0_f32}
+    FakePointerCalls.events << {302_u32, 10.0_f32, 20.0_f32}
+    FakePointerCalls.events << {305_u32, 0.0_f32, -0.5_f32}
+    FakePointerCalls.events << {305_u32, 0.0_f32, Float32::NAN}
+
+    input = Dashboard::OverlayPointer.input(FakePointerCalls.table, 7_u64, 640)
+    input.scroll.should eq -1.5
+    input.clicks.should eq [Dashboard::Click.new(10.0, 620.0)]
   end
 end

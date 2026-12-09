@@ -32,6 +32,11 @@ module Dashboard
     EVENT_QUIT = 700
     # EVREventType_VREvent_MouseButtonUp。レーザーで押して離したときに、オーバーレイごとのイベントとして届く。
     EVENT_MOUSE_BUTTON_UP = 302
+    # EVREventType_VREvent_ScrollDiscrete。スティックやタッチパッドで、ホイールの 1 刻みにあたる操作をした。
+    # 届くのは、VROverlayFlags_SendVRDiscreteScrollEvents を立てたオーバーレイだけである。
+    EVENT_SCROLL_DISCRETE = 305
+    # VROverlayFlags_SendVRDiscreteScrollEvents。
+    OVERLAY_FLAG_SEND_VR_DISCRETE_SCROLL_EVENTS = 1 << 6
     # EVREventType_VREvent_KeyboardClosed。キーボードが閉じた。完了を押さずに閉じたときもこれが届く。
     EVENT_KEYBOARD_CLOSED = 1200
     # EVREventType_VREvent_KeyboardDone。キーボードの完了が押された。打った文字は GetKeyboardText で読む。

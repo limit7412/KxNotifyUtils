@@ -119,6 +119,11 @@ module Dashboard
       @rows << Setting.new("", text, SettingKind::Note)
     end
 
+    # 長い文を、枠の中で送って読む欄。
+    private def document(text : String) : Nil
+      @rows << Setting.new("", text, SettingKind::Document)
+    end
+
     private def check(key : String, label : String) : Nil
       @rows << Setting.new(key, label, SettingKind::Toggle, on: @checks[key]? || false)
       @press[key] = ->(_direction : Int32) do

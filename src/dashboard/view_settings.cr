@@ -20,6 +20,8 @@ module Dashboard
     ACTION_EDIT_PREFIX = "edit:"
     # タブの中を送る行動は "scroll:<何枚目か>" の形にする。0 から数える。
     ACTION_SCROLL_PREFIX = "scroll:"
+    # 中で送れる欄を送る行動は "inner:<何行目から出すか>" の形にする。0 から数える。
+    ACTION_INNER_PREFIX = "inner:"
 
     HEADER_BUTTON_W = 132.0
     HEADER_BUTTON_H =  40.0
@@ -38,6 +40,13 @@ module Dashboard
     # 説明の文の 1 行の高さと、上下の余白。
     NOTE_LINE_H = 24.0
     NOTE_PAD    =  4.0
+    # 中で送れる欄。文の上下左右の余白、右端に置く送りのボタンの幅と高さ、欄に最低限出す行数。
+    DOCUMENT_PAD       = 10.0
+    DOCUMENT_BAR_W     = 48.0
+    DOCUMENT_BUTTON_H  = 44.0
+    DOCUMENT_MIN_LINES =    5
+    # つまみの高さの下限。
+    DOCUMENT_THUMB_MIN = 24.0
     # 入と切の表示の幅。
     TOGGLE_W = 104.0
     # 値を前後へ動かすボタンの幅と、その間に出す値の幅。候補は文言が長いので広く取る。
@@ -94,6 +103,7 @@ module Dashboard
 
     private def settings_page(
       canvas : Canvas, snapshot : Snapshot, hits : Array(Hit), tab : String?, scroll : Int32, notice : String,
+      inner : Int32 = 0,
     ) : Nil
       canvas.text(MARGIN, 44.0, t("dashboard.settings.title"), TITLE_SIZE, TEXT, bold: true)
       header_button(canvas, hits, t("dashboard.settings.close"), ACTION_CLOSE_SETTINGS)
@@ -114,6 +124,8 @@ module Dashboard
           placed.lines.each_with_index do |line, number|
             canvas.text(MARGIN + 4.0, y + NOTE_PAD + NOTE_LINE_H * (number + 0.5), line, SMALL_SIZE, MUTED)
           end
+        when .document?
+          document(canvas, hits, placed, y, inner)
         else
           setting_row(canvas, hits, setting, y)
         end
@@ -133,7 +145,7 @@ module Dashboard
       limit = FOOTER_TOP - FOOTER_GAP
       sheets = [[] of Placed]
       y = SETTING_TOP
-      settings.each do |setting|
+      settings.each_with_index do |setting, position|
         if setting.kind.note?
           # 長い文は、枚をまたいで続ける。1 枚に収まらない文（ライセンスの表記）も、すべての行を出す。
           lines = wrap(canvas, setting.label, SMALL_SIZE, WIDTH - MARGIN * 2 - 8.0)
@@ -153,9 +165,27 @@ module Dashboard
           next
         end
 
+        if setting.kind.document?
+          # 欄は、枚の残りの高さをすべて使う。最低限の行数が入らなければ、次の枚へ送る。
+          least = DOCUMENT_MIN_LINES * NOTE_LINE_H + DOCUMENT_PAD * 2
+          if limit - y < least && !sheets.last.empty?
+            sheets << [] of Placed
+            y = SETTING_TOP
+          end
+          height = Math.max(limit - y, least)
+          lines = wrap(canvas, setting.label, SMALL_SIZE, WIDTH - MARGIN * 2 - DOCUMENT_BAR_W - DOCUMENT_PAD * 3)
+          sheets.last << Placed.new(setting, height, lines)
+          y += height + SETTING_GAP
+          next
+        end
+
         placed = place(canvas, setting)
         needed = placed.height
-        needed += SETTING_GAP + SETTING_H if setting.kind.heading?
+        if setting.kind.heading?
+          # 続く行が中で送れる欄なら、欄に最低限要る高さまで見る。
+          following = settings[position + 1]?.try(&.kind.document?) ? DOCUMENT_MIN_LINES * NOTE_LINE_H + DOCUMENT_PAD * 2 : SETTING_H
+          needed += SETTING_GAP + following
+        end
         if y + needed > limit && !sheets.last.empty?
           sheets << [] of Placed
           y = SETTING_TOP
@@ -172,6 +202,55 @@ module Dashboard
       else
         Placed.new(setting, SETTING_H, [] of String)
       end
+    end
+
+    # 直前の render で描いた、中で送れる欄の様子。欄を描かなかったときは nil である。
+    #
+    # first は実際に出した最初の行（0 から）、last は first に取れる最大の値である。
+    # 画面の進め方（usecase.cr）は、頼んだ位置を first へ合わせ直し、スティックで送る量をこの範囲に収める。
+    record DocumentState, first : Int32, last : Int32
+    getter document : DocumentState?
+
+    # 中で送れる欄。枠の中に文を行の単位で出し、右端のボタンで送る。
+    #
+    # 送る単位は行にする。行の途中で切れた字を描かずに済み、枠の外を切り落とす機能が Canvas に要らない。
+    # ボタンは 1 回で、見えている行数より 1 行少なく送る。前の画面の最後の行が残り、続きを見失わない。
+    private def document(canvas : Canvas, hits : Array(Hit), placed : Placed, y : Float64, inner : Int32) : Nil
+      width = WIDTH - MARGIN * 2
+      height = placed.height
+      canvas.fill_rect(MARGIN, y, width, height, PANEL, radius: CONTROL_RADIUS)
+      canvas.stroke_rect(MARGIN, y, width, height, LINE, radius: CONTROL_RADIUS, line: 1.0)
+
+      visible = Math.max(((height - DOCUMENT_PAD * 2) / NOTE_LINE_H).floor.to_i, 1)
+      last = Math.max(placed.lines.size - visible, 0)
+      first = inner.clamp(0, last)
+      @document = DocumentState.new(first, last)
+      placed.lines[first, visible].each_with_index do |line, number|
+        canvas.text(MARGIN + DOCUMENT_PAD + 4.0, y + DOCUMENT_PAD + NOTE_LINE_H * (number + 0.5), line, SMALL_SIZE, TEXT)
+      end
+      return if last.zero?
+
+      bar_x = MARGIN + width - DOCUMENT_BAR_W - 4.0
+      step = Math.max(visible - 1, 1)
+      document_button(canvas, hits, bar_x, y + 4.0, "▲", first > 0 ? Math.max(first - step, 0) : nil)
+      document_button(canvas, hits, bar_x, y + height - 4.0 - DOCUMENT_BUTTON_H, "▼", first < last ? Math.min(first + step, last) : nil)
+
+      # つまみ。全体のうち、いま見えている範囲を表す。押せない。
+      track_top = y + 4.0 + DOCUMENT_BUTTON_H + 6.0
+      track_h = height - (4.0 + DOCUMENT_BUTTON_H + 6.0) * 2
+      return if track_h < DOCUMENT_THUMB_MIN
+
+      track_x = bar_x + DOCUMENT_BAR_W / 2 - 3.0
+      canvas.fill_rect(track_x, track_top, 6.0, track_h, BUTTON, radius: 3.0)
+      thumb_h = Math.max(track_h * visible / placed.lines.size, DOCUMENT_THUMB_MIN)
+      thumb_top = track_top + (track_h - thumb_h) * first / last
+      canvas.fill_rect(track_x, thumb_top, 6.0, thumb_h, ACCENT, radius: 3.0)
+    end
+
+    private def document_button(canvas : Canvas, hits : Array(Hit), x : Float64, y : Float64, label : String, target : Int32?) : Nil
+      canvas.fill_rect(x, y, DOCUMENT_BAR_W, DOCUMENT_BUTTON_H, BUTTON, radius: CONTROL_RADIUS)
+      canvas.text(x + DOCUMENT_BAR_W / 2, y + DOCUMENT_BUTTON_H / 2, label, SMALL_SIZE, target ? ACCENT : MUTED, bold: true, align: Align::Center)
+      hits << Hit.new(x, y, DOCUMENT_BAR_W, DOCUMENT_BUTTON_H, "#{ACTION_INNER_PREFIX}#{target}") if target
     end
 
     # 文を幅に収まる行へ折り返す。改行があれば、そこでも分ける。

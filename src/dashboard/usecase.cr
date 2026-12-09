@@ -52,6 +52,9 @@ module Dashboard
       # 開いているタブの何枚目を出しているか。
       @scroll = 0
       @drawn_scroll = 0
+      # 中で送れる欄の、何行目から出しているか。
+      @inner = 0
+      @drawn_inner = 0
       # キーボードで打っている項目の名前。打っていなければ nil。
       @editing = nil.as(String?)
       # 保存せずに戻ろうとしたことを、いちど知らせたか。知らせたあとにもういちど押すと、変更を捨てて戻る。
@@ -84,6 +87,7 @@ module Dashboard
     getter page : Page
     getter tab : String?
     getter scroll : Int32
+    getter inner : Int32
     getter editing : String?
     getter detail : Row?
 
@@ -120,9 +124,22 @@ module Dashboard
 
     # 押されたときに行うことを、名前から実行する。知らない名前は無視する。
     def act(action : String) : Nil
+      place = {@page, @tab, @scroll}
+      perform(action)
+      # ページ、タブ、枚のどれかが替わったら、中で送れる欄は先頭へ戻す。替えた先に同じ欄は無い。
+      # 保存のように場所を替えない行動では、読んでいる位置を保つ。
+      @inner = 0 unless place == {@page, @tab, @scroll}
+    end
+
+    private def perform(action : String) : Nil
       # 戻る以外を押したら、保存していないことの知らせを消す。続けて 2 回押したときだけ変更を捨てる。
       warned = @close_warned
       @close_warned = false
+
+      if action.starts_with?(View::ACTION_INNER_PREFIX)
+        action.lchop(View::ACTION_INNER_PREFIX).to_i?.try { |line| @inner = Math.max(line, 0) }
+        return
+      end
 
       case action
       when View::ACTION_OPEN_SETTINGS
@@ -235,7 +252,28 @@ module Dashboard
         act(hit.action)
         acted = true
       end
+      acted = true if scroll_document(input.scroll)
       acted
+    end
+
+    # スティックで 1 刻み送ったときに動かす行数。
+    SCROLL_LINES = 3
+
+    # スティックやタッチパッドで送った量だけ、中で送れる欄を送る。位置が変わったら真を返す。
+    #
+    # 送る先は、いま描いてある画面の欄である。欄が出ていない画面では何もしない。
+    private def scroll_document(amount : Float64) : Bool
+      return false if amount.zero?
+      document = @view.document
+      return false unless document
+
+      # 正は上へ送る向きなので、出す行は前へ戻る。1 刻みに満たない量でも、1 行は動かす。
+      lines = (amount.abs * SCROLL_LINES).round.to_i.clamp(1, document.last + 1)
+      target = (amount > 0 ? @inner - lines : @inner + lines).clamp(0, document.last)
+      return false if target == @inner
+
+      @inner = target
+      true
     end
 
     def stop : Nil
@@ -257,6 +295,7 @@ module Dashboard
       @page = Page::Status
       @tab = nil
       @scroll = 0
+      @inner = 0
       @editing = nil
       @close_warned = false
       @detail = nil
@@ -296,7 +335,8 @@ module Dashboard
       snapshot = @snapshot.call
       notice = @close_warned ? @view.unsaved_notice : ""
       unchanged = snapshot == @drawn && @page == @drawn_page && @tab == @drawn_tab
-      return if unchanged && @scroll == @drawn_scroll && notice == @drawn_notice && @detail == @drawn_detail
+      same_place = @scroll == @drawn_scroll && @inner == @drawn_inner
+      return if unchanged && same_place && notice == @drawn_notice && @detail == @drawn_detail
 
       canvas = @canvas.call
       unless canvas
@@ -306,7 +346,9 @@ module Dashboard
         return
       end
 
-      hits = @view.render(canvas, snapshot, @page, @tab, @scroll, notice, @detail)
+      hits = @view.render(canvas, snapshot, @page, @tab, @scroll, notice, @detail, @inner)
+      # 欄の終わりを越えて頼んだ位置は、実際に出した位置へ合わせる。合わせないと、戻すときに越えた分だけ余計に押すことになる。
+      @inner = @view.document.try(&.first) || 0
       if @repository.set_raw(handle, canvas.rgba, canvas.pixel_width, canvas.pixel_height)
         # 押せる場所は、画面を渡せたときだけ差し替える。
         # 渡せなかった間は前の画面が出たままなので、押された位置もその画面の場所と突き合わせる。
@@ -315,6 +357,7 @@ module Dashboard
         @drawn_page = @page
         @drawn_tab = @tab
         @drawn_scroll = @scroll
+        @drawn_inner = @inner
         @drawn_notice = notice
         @drawn_detail = @detail
       end
