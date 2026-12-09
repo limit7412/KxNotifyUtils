@@ -82,6 +82,7 @@ module Dashboard
       canvas.clear(BACKGROUND)
       @document = nil
       @document_area = nil
+      @document_track = nil
       hits = [] of Hit
       # 内容のページは、開いた通知を渡されたときだけ出す。
       if page.detail? && detail

@@ -1736,6 +1736,298 @@ describe "中で送れる欄を、トリガーで掴んで送る" do
   end
 end
 
+describe "文を掴んで離したあとの惰性" do
+  before_each { Runtime::I18n.locale = "ja" }
+
+  it "動かしながら離すと、離したあとも同じ向きへ進み、だんだん遅くなって止まる" do
+    overlay, view, usecase, now = grab_setup
+    area = view.document_area.not_nil!
+    x = area.x + 20.0
+    y = area.y + area.h - 10.0
+
+    # 100 ミリ秒で 4 行ぶん上へ動かして離す。1 秒に 40 行の速さである。
+    overlay.motions << motion(:press, x, y)
+    usecase.tick(now + 100.milliseconds)
+    overlay.motions << motion(:move, x, y - area.line_h * 2)
+    usecase.tick(now + 150.milliseconds)
+    overlay.motions << motion(:move, x, y - area.line_h * 4)
+    overlay.motions << motion(:release, x, y - area.line_h * 4)
+    usecase.tick(now + 200.milliseconds)
+    usecase.inner.should eq 4
+
+    positions = [] of Int32
+    (1..300).each do |step|
+      usecase.tick(now + 200.milliseconds + (step * 10).milliseconds)
+      positions << usecase.inner
+    end
+    # 戻らずに進む。
+    positions.each_cons_pair { |before, after| after.should be >= before }
+    # 進む行数は、離したときの速さ（40 行/秒）に GLIDE_TAU を掛けた 14 行に近い。止める速さのぶんだけ手前で止まる。
+    (positions.last - 4).should be_close(14, 2)
+    # 前半のほうが、後半より多く進む。
+    (positions[29] - 4).should be > positions.last - positions[29]
+    # 止まったあとは描き直さない。
+    frames = overlay.frames
+    usecase.tick(now + 10.seconds)
+    overlay.frames.should eq frames
+  end
+
+  it "下へ動かしながら離すと、前の行へ戻る向きに進む" do
+    overlay, view, usecase, now = grab_setup
+    usecase.act("inner:20")
+    usecase.tick(now + 50.milliseconds)
+    area = view.document_area.not_nil!
+    x = area.x + 20.0
+    y = area.y + 10.0
+
+    overlay.motions << motion(:press, x, y)
+    usecase.tick(now + 100.milliseconds)
+    overlay.motions << motion(:move, x, y + area.line_h * 4)
+    overlay.motions << motion(:release, x, y + area.line_h * 4)
+    usecase.tick(now + 200.milliseconds)
+    usecase.inner.should eq 16
+
+    usecase.tick(now + 3.seconds)
+    usecase.inner.should be < 16
+    usecase.inner.should be >= 0
+  end
+
+  it "止めてから離すと、惰性は付かない" do
+    overlay, view, usecase, now = grab_setup
+    area = view.document_area.not_nil!
+    x = area.x + 20.0
+    y = area.y + area.h - 10.0
+
+    overlay.motions << motion(:press, x, y)
+    usecase.tick(now + 100.milliseconds)
+    overlay.motions << motion(:move, x, y - area.line_h * 4)
+    usecase.tick(now + 150.milliseconds)
+    overlay.motions << motion(:release, x, y - area.line_h * 4)
+    usecase.tick(now + 600.milliseconds)
+    usecase.inner.should eq 4
+
+    usecase.tick(now + 3.seconds)
+    usecase.inner.should eq 4
+  end
+
+  it "ゆっくり動かして離したときは、惰性は付かない" do
+    overlay, view, usecase, now = grab_setup
+    area = view.document_area.not_nil!
+    x = area.x + 20.0
+    y = area.y + area.h - 10.0
+
+    # 1 秒に 2 行の速さ。
+    overlay.motions << motion(:press, x, y)
+    usecase.tick(now + 100.milliseconds)
+    10.times do |step|
+      overlay.motions << motion(:move, x, y - area.line_h * 0.2 * (step + 1))
+      usecase.tick(now + (200 + step * 100).milliseconds)
+    end
+    overlay.motions << motion(:release, x, y - area.line_h * 2)
+    usecase.tick(now + 1150.milliseconds)
+    usecase.inner.should eq 2
+
+    usecase.tick(now + 5.seconds)
+    usecase.inner.should eq 2
+  end
+
+  it "惰性で動いている欄は、欄の端で止まる" do
+    overlay, view, usecase, now = grab_setup(document_tabs(lines: 30))
+    area = view.document_area.not_nil!
+    last = view.document.not_nil!.last
+    x = area.x + 20.0
+    y = area.y + area.h - 10.0
+
+    overlay.motions << motion(:press, x, y)
+    usecase.tick(now + 100.milliseconds)
+    overlay.motions << motion(:move, x, y - area.line_h * 8)
+    overlay.motions << motion(:release, x, y - area.line_h * 8)
+    usecase.tick(now + 150.milliseconds)
+
+    usecase.tick(now + 5.seconds)
+    usecase.inner.should eq last
+    frames = overlay.frames
+    usecase.tick(now + 6.seconds)
+    overlay.frames.should eq frames
+  end
+
+  it "惰性で動いている欄は、トリガーを引くと止まる" do
+    overlay, view, usecase, now = grab_setup
+    area = view.document_area.not_nil!
+    x = area.x + 20.0
+    y = area.y + area.h - 10.0
+
+    overlay.motions << motion(:press, x, y)
+    usecase.tick(now + 100.milliseconds)
+    overlay.motions << motion(:move, x, y - area.line_h * 4)
+    overlay.motions << motion(:release, x, y - area.line_h * 4)
+    usecase.tick(now + 200.milliseconds)
+    usecase.tick(now + 300.milliseconds)
+    moving = usecase.inner
+    moving.should be > 4
+
+    overlay.motions << motion(:press, x, y)
+    usecase.tick(now + 310.milliseconds)
+    stopped = usecase.inner
+    overlay.motions << motion(:release, x, y)
+    usecase.tick(now + 320.milliseconds)
+    usecase.tick(now + 3.seconds)
+    usecase.inner.should eq stopped
+  end
+
+  it "惰性で動いている欄は、スティックで送るか、タブを替えると止まる" do
+    overlay, view, usecase, now = grab_setup
+    area = view.document_area.not_nil!
+    x = area.x + 20.0
+    y = area.y + area.h - 10.0
+    flick = ->(at : Time::Instant) do
+      overlay.motions << motion(:press, x, y)
+      usecase.tick(at)
+      overlay.motions << motion(:move, x, y - area.line_h * 4)
+      overlay.motions << motion(:release, x, y - area.line_h * 4)
+      usecase.tick(at + 100.milliseconds)
+    end
+
+    flick.call(now + 100.milliseconds)
+    overlay.scrolled = 1.0
+    usecase.tick(now + 210.milliseconds)
+    after_stick = usecase.inner
+    usecase.tick(now + 3.seconds)
+    usecase.inner.should eq after_stick
+
+    flick.call(now + 4.seconds)
+    usecase.act("tab:second")
+    usecase.tick(now + 4200.milliseconds)
+    usecase.act("tab:first")
+    usecase.tick(now + 4300.milliseconds)
+    usecase.tick(now + 8.seconds)
+    usecase.inner.should eq 0
+  end
+
+  it "タブの外へ出て手放したときは、惰性は付かない" do
+    overlay, view, usecase, now = grab_setup
+    area = view.document_area.not_nil!
+    x = area.x + 20.0
+    y = area.y + area.h - 10.0
+
+    overlay.motions << motion(:press, x, y)
+    usecase.tick(now + 100.milliseconds)
+    overlay.motions << motion(:move, x, y - area.line_h * 4)
+    overlay.motions << motion(:leave)
+    usecase.tick(now + 200.milliseconds)
+    usecase.tick(now + 3.seconds)
+    usecase.inner.should eq 4
+  end
+end
+
+describe "中で送れる欄のつまみを、トリガーで掴んで動かす" do
+  before_each { Runtime::I18n.locale = "ja" }
+
+  it "溝は送るボタンと同じ列の幅を持ち、ボタンとも文の範囲とも重ならない" do
+    view = settings_view
+    _, hits = document_render(view, document_tabs)
+    track = view.document_track.not_nil!
+    area = view.document_area.not_nil!
+    buttons = hits.select(&.action.starts_with?("inner:"))
+
+    track.w.should eq Dashboard::View::DOCUMENT_BAR_W
+    track.thumb_y.should eq track.y
+    track.thumb?(track.y + 1.0).should be_true
+    track.thumb?(track.y + track.h - 1.0).should be_false
+    buttons.each { |button| track.contains?(button.x + button.w / 2, button.y + button.h / 2).should be_false }
+    area.contains?(track.x + 1.0, track.y + 1.0).should be_false
+  end
+
+  it "文が欄に収まるときと、欄を描かなかったときは、溝も無い" do
+    view = settings_view
+    document_render(view, document_tabs(lines: 2))
+    view.document_track.should be_nil
+
+    document_render(view, document_tabs)
+    view.document_track.should_not be_nil
+    view.render(Dashboard::SettingsSpecCanvas.new, settings_snapshot, Dashboard::Page::Status)
+    view.document_track.should be_nil
+  end
+
+  it "つまみを掴んで下へ動かすと先へ送り、溝の端まで動かすと欄の端になる" do
+    overlay, view, usecase, now = grab_setup
+    track = view.document_track.not_nil!
+    last = view.document.not_nil!.last
+    x = track.x + track.w / 2
+    y = track.y + track.thumb_h / 2
+    range = track.h - track.thumb_h
+
+    overlay.motions << motion(:press, x, y)
+    usecase.tick(now + 100.milliseconds)
+    # つまみの上を掴んだだけでは動かない。
+    usecase.inner.should eq 0
+
+    overlay.motions << motion(:move, x, y + range / 2)
+    usecase.tick(now + 200.milliseconds)
+    usecase.inner.should eq (last / 2.0).round.to_i
+
+    overlay.motions << motion(:move, x, y + range + 500.0)
+    usecase.tick(now + 300.milliseconds)
+    usecase.inner.should eq last
+
+    overlay.motions << motion(:move, x, y - 500.0)
+    overlay.motions << motion(:release, x, y - 500.0)
+    usecase.tick(now + 400.milliseconds)
+    usecase.inner.should eq 0
+  end
+
+  it "つまみは、速く動かして離しても、離した位置で止まる" do
+    overlay, view, usecase, now = grab_setup
+    track = view.document_track.not_nil!
+    x = track.x + track.w / 2
+    y = track.y + track.thumb_h / 2
+    range = track.h - track.thumb_h
+
+    overlay.motions << motion(:press, x, y)
+    usecase.tick(now + 100.milliseconds)
+    overlay.motions << motion(:move, x, y + range / 4)
+    usecase.tick(now + 150.milliseconds)
+    overlay.motions << motion(:move, x, y + range / 2)
+    overlay.motions << motion(:release, x, y + range / 2)
+    usecase.tick(now + 200.milliseconds)
+    stopped = usecase.inner
+    stopped.should be > 0
+
+    frames = overlay.frames
+    usecase.tick(now + 300.milliseconds)
+    usecase.tick(now + 3.seconds)
+    usecase.inner.should eq stopped
+    overlay.frames.should eq frames
+  end
+
+  it "溝の、つまみの無いところで引くと、つまみの中央をそこへ合わせて掴む" do
+    overlay, view, usecase, now = grab_setup
+    track = view.document_track.not_nil!
+    last = view.document.not_nil!.last
+    x = track.x + 2.0
+
+    overlay.motions << motion(:press, x, track.y + track.h / 2)
+    usecase.tick(now + 100.milliseconds)
+    usecase.inner.should eq (last / 2.0).round.to_i
+
+    overlay.motions << motion(:move, x, track.y + track.h - 1.0)
+    overlay.motions << motion(:release, x, track.y + track.h - 1.0)
+    usecase.tick(now + 200.milliseconds)
+    usecase.inner.should eq last
+  end
+
+  it "つまみを掴んで離した位置にボタンがあっても押さない" do
+    overlay, view, usecase, now = grab_setup
+    track = view.document_track.not_nil!
+    tab = center(document_render(settings_view, document_tabs)[1].find!(&.action.==("tab:second")))
+
+    overlay.motions << motion(:press, track.x + 2.0, track.y + 2.0)
+    overlay.motions << motion(:release, tab.x, tab.y)
+    usecase.tick(now + 100.milliseconds)
+    usecase.tab.should be_nil
+  end
+end
+
 describe "レーザーの動きの受け取り" do
   it "引いた、動いた、離した、外へ出たを、起きた順に、左上を原点にして返す" do
     FakePointerCalls.events.clear

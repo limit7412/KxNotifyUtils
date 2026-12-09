@@ -222,6 +222,22 @@ module Dashboard
     end
     getter document_area : DocumentArea?
 
+    # 直前の render で描いた、中で送れる欄のつまみが動く溝。つまみを描かなかったときは nil である。
+    #
+    # トリガーでつまみを掴める範囲を表す。見た目の溝は細いが、掴める幅は送るボタンと同じ列の幅に取る。
+    # レーザーで細い溝を狙わせないためである。thumb_y と thumb_h は、つまみの上端と高さである。
+    record DocumentTrack, x : Float64, y : Float64, w : Float64, h : Float64, thumb_y : Float64, thumb_h : Float64 do
+      def contains?(px : Float64, py : Float64) : Bool
+        px >= x && px < x + w && py >= y && py < y + h
+      end
+
+      # つまみの上にあるか。
+      def thumb?(py : Float64) : Bool
+        py >= thumb_y && py < thumb_y + thumb_h
+      end
+    end
+    getter document_track : DocumentTrack?
+
     # 中で送れる欄。枠の中に文を行の単位で出し、右端のボタンで送る。
     #
     # 送る単位は行にする。行の途中で切れた字を描かずに済み、枠の外を切り落とす機能が Canvas に要らない。
@@ -247,7 +263,7 @@ module Dashboard
       document_button(canvas, hits, bar_x, y + 4.0, "▲", first > 0 ? Math.max(first - step, 0) : nil)
       document_button(canvas, hits, bar_x, y + height - 4.0 - DOCUMENT_BUTTON_H, "▼", first < last ? Math.min(first + step, last) : nil)
 
-      # つまみ。全体のうち、いま見えている範囲を表す。押せない。
+      # つまみ。全体のうち、いま見えている範囲を表す。押しても何も起きないが、トリガーで掴んで動かせる。
       track_top = y + 4.0 + DOCUMENT_BUTTON_H + 6.0
       track_h = height - (4.0 + DOCUMENT_BUTTON_H + 6.0) * 2
       return if track_h < DOCUMENT_THUMB_MIN
@@ -257,6 +273,7 @@ module Dashboard
       thumb_h = Math.max(track_h * visible / placed.lines.size, DOCUMENT_THUMB_MIN)
       thumb_top = track_top + (track_h - thumb_h) * first / last
       canvas.fill_rect(track_x, thumb_top, 6.0, thumb_h, ACCENT, radius: 3.0)
+      @document_track = DocumentTrack.new(bar_x, track_top, DOCUMENT_BAR_W, track_h, thumb_top, thumb_h)
     end
 
     private def document_button(canvas : Canvas, hits : Array(Hit), x : Float64, y : Float64, label : String, target : Int32?) : Nil
