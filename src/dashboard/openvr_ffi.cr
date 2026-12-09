@@ -30,6 +30,12 @@ module Dashboard
 
     # EVREventType_VREvent_Quit。SteamVR が終了しようとしている。
     EVENT_QUIT = 700
+    # EVREventType_VREvent_MouseMove。レーザーの当たる位置が動いた。トリガーを引いたまま動かしている間も届く。
+    EVENT_MOUSE_MOVE = 300
+    # EVREventType_VREvent_MouseButtonDown。レーザーを当ててトリガーを引いた。
+    EVENT_MOUSE_BUTTON_DOWN = 301
+    # EVREventType_VREvent_MouseLeave。レーザーがオーバーレイの外へ出た。
+    EVENT_MOUSE_LEAVE = 304
     # EVREventType_VREvent_MouseButtonUp。レーザーで押して離したときに、オーバーレイごとのイベントとして届く。
     EVENT_MOUSE_BUTTON_UP = 302
     # EVREventType_VREvent_ScrollDiscrete。スティックやタッチパッドで、ホイールの 1 刻みにあたる操作をした。

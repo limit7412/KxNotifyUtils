@@ -107,9 +107,13 @@ private class PointerOverlay < Dashboard::OverlayRepository
 
   # 次に読まれたときに返す、スティックで送った量。
   property scrolled : Float64 = 0.0
+  # 次に読まれたときに返す、レーザーの動き。積んであれば、pending の代わりにこれを返す。
+  getter motions = [] of Dashboard::PointerEvent
 
   def input(handle : UInt64, height : Int32) : Dashboard::Input
-    found = Dashboard::Input.new(@pending.dup, @typed, keyboard_closed?, scroll: @scrolled)
+    found = Dashboard::Input.new(@pending.dup, @typed, keyboard_closed?, scroll: @scrolled,
+      motions: @motions.empty? ? nil : @motions.dup)
+    @motions.clear
     @pending.clear
     @typed = nil
     @keyboard_closed = false
@@ -1561,6 +1565,209 @@ describe "中で送れる欄を送る操作" do
     usecase.act("inner:9999")
     usecase.tick(now + 2.seconds)
     usecase.inner.should eq view.document.not_nil!.last
+  end
+end
+
+# 欄を掴んで送る spec の準備。設定のページを開き、欄を描いたところまで進める。
+private def grab_setup(tabs = document_tabs)
+  overlay = PointerOverlay.new
+  snapshot = settings_snapshot(tabs: tabs)
+  view = settings_view
+  usecase = Dashboard::Usecase.new(overlay, view, "KxNotifyUtils",
+    -> { Dashboard::SettingsSpecCanvas.new.as(Dashboard::Canvas?) }, -> { snapshot })
+  now = Time.instant
+  usecase.tick(now)
+  usecase.act(Dashboard::View::ACTION_OPEN_SETTINGS)
+  usecase.tick(now + 2.seconds)
+  {overlay, view, usecase, now + 2.seconds}
+end
+
+private def motion(kind : Dashboard::PointerKind, x : Float64 = 0.0, y : Float64 = 0.0) : Dashboard::PointerEvent
+  Dashboard::PointerEvent.new(kind, x, y)
+end
+
+describe "中で送れる欄を、トリガーで掴んで送る" do
+  before_each { Runtime::I18n.locale = "ja" }
+
+  it "欄の文の範囲は、右端の送るボタンを含まない" do
+    view = settings_view
+    _, hits = document_render(view, document_tabs)
+    area = view.document_area.not_nil!
+    button = hits.find!(&.action.starts_with?("inner:"))
+
+    area.contains?(area.x + 10.0, area.y + 10.0).should be_true
+    area.contains?(button.x + button.w / 2, button.y + button.h / 2).should be_false
+    area.line_h.should be > 0.0
+  end
+
+  it "欄を描かなかった画面では、掴める範囲も無い" do
+    view = settings_view
+    document_render(view, document_tabs)
+    view.render(Dashboard::SettingsSpecCanvas.new, settings_snapshot, Dashboard::Page::Status)
+    view.document_area.should be_nil
+  end
+
+  it "掴んで上へ動かした行数だけ先へ送り、下へ戻すと元へ戻る" do
+    overlay, view, usecase, now = grab_setup
+    area = view.document_area.not_nil!
+    x = area.x + 20.0
+    y = area.y + area.h - 10.0
+    frames = overlay.frames
+
+    overlay.motions << motion(:press, x, y)
+    usecase.tick(now + 100.milliseconds)
+    # 掴んだだけでは動かず、描き直しもしない。
+    usecase.inner.should eq 0
+    overlay.frames.should eq frames
+
+    overlay.motions << motion(:move, x, y - area.line_h * 4)
+    usecase.tick(now + 200.milliseconds)
+    usecase.inner.should eq 4
+    overlay.frames.should eq frames + 1
+
+    # 送る量は掴んだ位置から数える。同じ拍に何度動いても、最後の位置で決まる。
+    overlay.motions << motion(:move, x, y - area.line_h * 6)
+    overlay.motions << motion(:move, x, y - area.line_h * 1)
+    usecase.tick(now + 300.milliseconds)
+    usecase.inner.should eq 1
+
+    overlay.motions << motion(:move, x, y)
+    overlay.motions << motion(:release, x, y)
+    usecase.tick(now + 400.milliseconds)
+    usecase.inner.should eq 0
+  end
+
+  it "1 行に満たない動きを重ねても、合わせて 1 行を越えれば送る" do
+    overlay, view, usecase, now = grab_setup
+    area = view.document_area.not_nil!
+    x = area.x + 20.0
+    y = area.y + area.h - 10.0
+
+    overlay.motions << motion(:press, x, y)
+    4.times do |step|
+      overlay.motions << motion(:move, x, y - area.line_h * 0.3 * (step + 1))
+      usecase.tick(now + (100 * (step + 1)).milliseconds)
+    end
+    usecase.inner.should eq 1
+  end
+
+  it "欄の端で止まり、掴んだまま欄の外へ動かしても送り続ける" do
+    overlay, view, usecase, now = grab_setup
+    area = view.document_area.not_nil!
+    last = view.document.not_nil!.last
+    x = area.x + 20.0
+
+    overlay.motions << motion(:press, x, area.y + 10.0)
+    overlay.motions << motion(:move, x, area.y + 300.0)
+    usecase.tick(now + 100.milliseconds)
+    usecase.inner.should eq 0
+
+    overlay.motions << motion(:move, x + 5000.0, -100_000.0)
+    usecase.tick(now + 200.milliseconds)
+    usecase.inner.should eq last
+  end
+
+  it "トリガーを引かずに動かしても送らない" do
+    overlay, view, usecase, now = grab_setup
+    area = view.document_area.not_nil!
+
+    overlay.motions << motion(:move, area.x + 20.0, area.y + area.h - 10.0)
+    overlay.motions << motion(:move, area.x + 20.0, area.y + 10.0)
+    usecase.tick(now + 100.milliseconds)
+    usecase.inner.should eq 0
+  end
+
+  it "欄の外で引いたトリガーでは掴まず、離した位置のボタンを押す" do
+    overlay, view, usecase, now = grab_setup
+    area = view.document_area.not_nil!
+    _, hits = document_render(settings_view, document_tabs)
+    down = center(hits.find!(&.action.starts_with?("inner:")))
+
+    overlay.motions << motion(:press, down.x, down.y)
+    overlay.motions << motion(:move, area.x + 20.0, area.y + 10.0)
+    overlay.motions << motion(:move, down.x, down.y)
+    overlay.motions << motion(:release, down.x, down.y)
+    usecase.tick(now + 100.milliseconds)
+    usecase.inner.should be > 0
+    usecase.page.should eq Dashboard::Page::Settings
+  end
+
+  it "掴んで離した位置にボタンがあっても押さない" do
+    overlay, view, usecase, now = grab_setup
+    area = view.document_area.not_nil!
+    close = center(document_render(settings_view, document_tabs)[1].find!(&.action.==("tab:second")))
+
+    overlay.motions << motion(:press, area.x + 20.0, area.y + 10.0)
+    overlay.motions << motion(:release, close.x, close.y)
+    usecase.tick(now + 100.milliseconds)
+    usecase.tab.should be_nil
+
+    # 手放したあとは、いつもどおり押せる。
+    overlay.motions << motion(:release, close.x, close.y)
+    usecase.tick(now + 200.milliseconds)
+    usecase.tab.should eq "second"
+  end
+
+  it "レーザーがタブの外へ出たら手放す" do
+    overlay, view, usecase, now = grab_setup
+    area = view.document_area.not_nil!
+    x = area.x + 20.0
+    y = area.y + area.h - 10.0
+
+    overlay.motions << motion(:press, x, y)
+    overlay.motions << motion(:move, x, y - area.line_h * 2)
+    overlay.motions << motion(:leave)
+    overlay.motions << motion(:move, x, y - area.line_h * 8)
+    usecase.tick(now + 100.milliseconds)
+    usecase.inner.should eq 2
+  end
+
+  it "送るものが無い欄を掴んでも、何も起きない" do
+    overlay, view, usecase, now = grab_setup(document_tabs(lines: 2))
+    area = view.document_area.not_nil!
+    frames = overlay.frames
+
+    overlay.motions << motion(:press, area.x + 20.0, area.y + 30.0)
+    overlay.motions << motion(:move, area.x + 20.0, area.y - 500.0)
+    overlay.motions << motion(:release, area.x + 20.0, area.y - 500.0)
+    usecase.tick(now + 100.milliseconds)
+    usecase.inner.should eq 0
+    overlay.frames.should eq frames
+  end
+end
+
+describe "レーザーの動きの受け取り" do
+  it "引いた、動いた、離した、外へ出たを、起きた順に、左上を原点にして返す" do
+    FakePointerCalls.events.clear
+    FakePointerCalls.events << {301_u32, 100.0_f32, 40.0_f32}
+    FakePointerCalls.events << {300_u32, 100.0_f32, 140.0_f32}
+    FakePointerCalls.events << {302_u32, 100.0_f32, 240.0_f32}
+    FakePointerCalls.events << {304_u32, 0.0_f32, 0.0_f32}
+    FakePointerCalls.events << {303_u32, 1.0_f32, 1.0_f32}
+
+    input = Dashboard::OverlayPointer.input(FakePointerCalls.table, 7_u64, 640)
+    input.pointer.should eq [
+      motion(:press, 100.0, 600.0),
+      motion(:move, 100.0, 500.0),
+      motion(:release, 100.0, 400.0),
+      motion(:leave),
+    ]
+    input.clicks.should eq [Dashboard::Click.new(100.0, 400.0)]
+  end
+
+  it "壊れた位置は読まない" do
+    FakePointerCalls.events.clear
+    FakePointerCalls.events << {300_u32, 10.0_f32, Float32::NAN}
+    FakePointerCalls.events << {302_u32, Float32::INFINITY, 10.0_f32}
+
+    input = Dashboard::OverlayPointer.input(FakePointerCalls.table, 7_u64, 640)
+    input.pointer.should be_empty
+    input.clicks.should be_empty
+  end
+
+  it "動きを渡されなければ、押して離した位置を離した動きとして並べる" do
+    input = Dashboard::Input.new([Dashboard::Click.new(1.0, 2.0)])
+    input.pointer.should eq [motion(:release, 1.0, 2.0)]
   end
 end
 

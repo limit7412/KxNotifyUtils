@@ -50,13 +50,14 @@ module Dashboard
     # キーボードで打てる文字数の上限。GetKeyboardText へ渡す領域の大きさでもある。
     KEYBOARD_MAX_CHARS = 4096
 
-    # 溜まっているイベントを読み切り、押して離した位置と、キーボードの結果と、「閉じる」が押されたかと、送った量を返す。
+    # 溜まっているイベントを読み切り、レーザーの動きと、キーボードの結果と、「閉じる」が押されたかと、送った量を返す。
     def self.input(table : LibOpenVROverlay::IVROverlayFnTable*, handle : UInt64, height : Int32) : Input
       poll = Proc(UInt64, Void*, UInt32, Bool).new(table.value.poll_next_overlay_event, Pointer(Void).null)
       # 8 バイト境界に置く。Windows の VREvent_t は uint64 を含むので、その境界を前提に書き込まれる。
       buffer = uninitialized UInt64[8]
       bytes = Bytes.new(buffer.to_unsafe.as(UInt8*), EVENT_SIZE)
       found = [] of Click
+      moved = [] of PointerEvent
       typed = nil.as(String?)
       closed = false
       overlay_closed = false
@@ -68,10 +69,37 @@ module Dashboard
         when LibOpenVROverlay::EVENT_OVERLAY_CLOSED  then overlay_closed = true
         when LibOpenVROverlay::EVENT_SCROLL_DISCRETE then scrolled += scroll(bytes, DATA_OFFSET)
         else
-          click(bytes, DATA_OFFSET, height).try { |value| found << value }
+          pointer(bytes, DATA_OFFSET, height).try do |event|
+            moved << event
+            found << Click.new(event.x, event.y) if event.kind.release?
+          end
         end
       end
-      Input.new(found, typed, closed, overlay_closed, scrolled)
+      Input.new(found, typed, closed, overlay_closed, scrolled, moved)
+    end
+
+    # イベント 1 つから、レーザーの動きを取り出す。ほかのイベントなら nil を返す。
+    #
+    # 位置の読み方は click と同じである。外へ出たイベントは位置を持たないので、種類だけを返す。
+    def self.pointer(event : Bytes, data_offset : Int32, height : Int32) : PointerEvent?
+      return nil if event.size < data_offset + 8
+
+      kind =
+        case IO::ByteFormat::SystemEndian.decode(UInt32, event[0, 4])
+        when LibOpenVROverlay::EVENT_MOUSE_MOVE        then PointerKind::Move
+        when LibOpenVROverlay::EVENT_MOUSE_BUTTON_DOWN then PointerKind::Press
+        when LibOpenVROverlay::EVENT_MOUSE_BUTTON_UP   then PointerKind::Release
+        when LibOpenVROverlay::EVENT_MOUSE_LEAVE       then PointerKind::Leave
+        end
+      return nil unless kind
+      return PointerEvent.new(kind) if kind.leave?
+
+      x = IO::ByteFormat::SystemEndian.decode(Float32, event[data_offset, 4]).to_f64
+      y = IO::ByteFormat::SystemEndian.decode(Float32, event[data_offset + 4, 4]).to_f64
+      # 壊れた位置（数でない、無限大）は読まない。掴んで送る量の計算へ入ると、整数へ直すところで落ちる。
+      return nil unless x.finite? && y.finite?
+
+      PointerEvent.new(kind, x, height - y)
     end
 
     # 送るイベント 1 つから、縦に送った量を取り出す。
