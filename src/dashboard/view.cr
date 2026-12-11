@@ -1,4 +1,4 @@
-require "./canvas"
+require "./overlaykit"
 require "./models"
 
 module Dashboard

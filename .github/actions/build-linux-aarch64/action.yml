@@ -49,9 +49,9 @@ runs:
         sudo apt-get update
         sudo apt-get install -y --no-install-recommends zlib1g-dev libssl-dev libpcre2-dev
 
-    # shards install は行わない。Frame 版（src/frame_main.cr）は shard に依存しない。
-    # uing（設定ウィンドウ）の postinstall は libui-ng を GitHub から取得して落ちることがあり、
-    # 使わないもののためにビルドを不安定にしない。Frame 版が shard を使うようになったら足す。
+    # shard（画面の下の層の ovr_overlaykit_cr）は build-frame.sh が取得する。
+    # uing（設定ウィンドウ）の postinstall は libui-ng を GitHub から取得して落ちることがあるので、
+    # Frame 版のビルドでは飛ばしている。
     - name: 本体をビルドする
       # 版は環境変数で渡す。run へ直接展開すると、値に含まれる引用符や改行が
       # シェルの構文として解釈され、任意の文を実行させられる。

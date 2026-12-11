@@ -9,7 +9,7 @@
 # 手順を 2 か所に書くと、片方だけ直したときに配布物と手元ビルドが食い違う（issue #20）。
 #
 # 前提:
-#   - Crystal（PATH に crystal があること）
+#   - Crystal（PATH に crystal と shards があること）
 #   - 静的ライブラリ: libz.a、libssl.a、libcrypto.a、libpcre2-8.a
 #     Ubuntu なら zlib1g-dev、libssl-dev、libpcre2-dev で入る
 #
@@ -72,6 +72,12 @@ arguments=(build src/frame_main.cr -o "$output" --link-flags "$link_flags")
 if [ "$debug" = false ]; then
   arguments+=(--release --no-debug)
 fi
+
+# 画面の下の層（ovr_overlaykit_cr）は shard で取る。
+# postinstall は飛ばす。走るのは uing（PC 版の設定ウィンドウ）のものだけで、libui-ng を GitHub から取得して落ちることがある。
+# Frame 版は uing を使わないので、その取得のためにビルドを不安定にしない。
+echo "==> shard を取得する"
+shards install --skip-postinstall
 
 echo "==> 本体をビルドする"
 echo "link flags: $link_flags"

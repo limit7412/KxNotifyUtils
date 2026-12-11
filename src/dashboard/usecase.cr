@@ -1,8 +1,7 @@
 require "log"
-require "./canvas"
+require "./overlaykit"
 require "./icon"
 require "./models"
-require "./overlay_repository"
 require "./view"
 
 module Dashboard

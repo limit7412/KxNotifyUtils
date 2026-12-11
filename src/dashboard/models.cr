@@ -67,13 +67,6 @@ module Dashboard
   # 設定画面のタブ 1 つ。PC 版の設定ウィンドウのタブにあたる。
   record SettingsTab, key : String, label : String, settings : Array(Setting)
 
-  # 押せる場所。action は押されたときに行うことの名前である。
-  record Hit, x : Float64, y : Float64, w : Float64, h : Float64, action : String do
-    def contains?(px : Float64, py : Float64) : Bool
-      px >= x && px < x + w && py >= y && py < y + h
-    end
-  end
-
   # 画面のどのページを出しているか。
   enum Page
     # 状態と直近の通知。

@@ -94,16 +94,7 @@ src/
     view_settings.cr                 設定のページ（タブ、行、枚の送り、下の帯のボタン）と、ページを行き来するボタン
     view_detail.cr                   通知 1 件の内容のページ（件名と本文の折り返し、枚の送り）
     icon.cr                          タブのアイコンを描く
-    canvas.cr                        描画先の抽象
-    cairo.cr                         libcairo を dlopen して描く Canvas 実装（Frame 版）
-    gdiplus.cr                       GDI+ で描く Canvas 実装（PC 版）
-    openvr_ffi.cr                    OpenVR の FnTable の宣言（IVRSystem、IVROverlay）
-    overlay_repository.cr            タブを SteamVR へ出す手段の抽象
-    overlay_pointer.cr               レーザーで押された位置とキーボードの結果を IVROverlay から受け取る手順（両方の版が使う）
-    openvr_overlay.cr                libopenvr_api.so を dlopen して呼ぶ実装（Frame 版）
-    shared_openvr_overlay.cr         SteamVR 連携の接続を借りて呼ぶ実装（PC 版）
-    texture_uploader.cr              画素を GPU のテクスチャへ載せる手段の抽象
-    d3d11_texture.cr                 Direct3D 11 のテクスチャを書き換える実装（PC 版）
+    overlaykit.cr                    画面の下の層を持つライブラリ（ovr_overlaykit_cr）の型へ、Dashboard の中の名前を付ける
     usecase.cr                       つなぎ直し、タブの作成、状態が変わったときの描き直し、押された場所の処理
   frame/                           Frame 版の実行環境
     paths.cr                         設定、ログ、ユニットの置き場所（XDG）
@@ -169,13 +160,14 @@ libdbus を使わないのは、Frame 版の実行ファイルの動的な依存
 
 ダッシュボードのタブは、Frame 版と PC 版が同じ画面（`view.cr`）と同じ進め方（`usecase.cr`）を使う。
 設定のページも、行の部品と、既定の通知設定とアプリ別ルールのタブを共有する（`settings_form.cr`）。版ごとのクラス（`pc_settings.cr`、`frame/dashboard_settings.cr`）は、自分の設定をこの部品の持つ値へ流し込み、保存のときに値から設定を組み立てる。
-版ごとに持つものは 3 つある。
+画面の下の層（描画先の `Canvas`、SteamVR へ出す手段の `OverlayRepository`、レーザーの入力）は、shard の [ovr_overlaykit_cr](https://github.com/limit7412/ovr_overlaykit_cr) が持つ。KxFrameControllerManager と同じものを使う。
+版ごとに違うものは 3 つある。
 
 | | Frame 版 | PC 版 |
 |---|---|---|
 | 画面へ出す内容 | `frame_presenter.cr`（XSOverlay、通知の中継、PC 版からの中継、バッテリー） | `pc_presenter.cr`（通知の送り先、中継、システムヘルス） |
-| 描画先（`Canvas` の実装） | `cairo.cr`（libcairo を実行時に読み込む） | `gdiplus.cr`（GDI+） |
-| SteamVR へ出す手段 | `openvr_overlay.cr`（自分で OpenVR を初期化する） | `shared_openvr_overlay.cr`（SteamVR 連携の接続を借りる） |
+| 描画先（`Canvas` の実装） | ライブラリの `CairoCanvas`（libcairo を実行時に読み込む） | ライブラリの `GdiplusCanvas`（GDI+） |
+| SteamVR へ出す手段 | ライブラリの `OpenVROverlay`（自分で OpenVR を初期化する） | ライブラリの `SharedOpenVROverlay`（SteamVR 連携の接続を借りる） |
 
 画面へ出す内容は、札（見出し、状態を表す 1 行、良し悪し）の並びと、直近の通知の行の並びである。
 札の中身は版ごとに違うが、画面はこの形だけを見て描くので、札を足しても画面の側は変わらない。

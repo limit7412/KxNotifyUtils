@@ -25,11 +25,6 @@ require "../src/config/usecase"
 require "../src/dashboard/pc_settings"
 require "../src/frame/dashboard_settings"
 require "../src/dashboard/view"
-{% if flag?(:windows) %}
-  require "../src/dashboard/gdiplus"
-{% else %}
-  require "../src/dashboard/cairo"
-{% end %}
 
 {% if flag?(:windows) %}
   def preview_canvas(width = Dashboard::View::WIDTH, height = Dashboard::View::HEIGHT) : Dashboard::GdiplusCanvas
