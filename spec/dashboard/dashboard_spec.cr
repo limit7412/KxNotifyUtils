@@ -525,8 +525,9 @@ describe Dashboard::Usecase do
     usecase.tick(now + 2.seconds)
     usecase.active?.should be_false
 
+    # つなぎ直す間隔は、開けなかった拍（2 秒後）から数える。
     overlay.running = true
-    usecase.tick(now + Dashboard::Usecase::RETRY_INTERVAL + 1.second)
+    usecase.tick(now + 2.seconds + Dashboard::Usecase::RETRY_INTERVAL + 1.second)
     usecase.active?.should be_true
     overlay.created.size.should eq 2
     overlay.frames.should eq 2
