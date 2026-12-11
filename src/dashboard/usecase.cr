@@ -69,15 +69,17 @@ module Dashboard
       @detail = nil.as(Row?)
       @drawn_detail = nil.as(Row?)
       @hits = [] of Hit
-      @handle = nil.as(UInt64?)
       @drawn = nil.as(Snapshot?)
-      @next_open = Time.instant
+      # つなぎ直し、SteamVR の終了、タブの作り直しは、ライブラリの DashboardTab が受け持つ。
+      @overlay_tab = OvrOverlaykit::DashboardTab.new(@repository, OVERLAY_KEY, @name, WIDTH_M, retry_interval: RETRY_INTERVAL)
+      @overlay_tab.on_create = ->(handle : UInt64) { prepare(handle) }
+      @overlay_tab.on_lose = -> { forget }
       @next_refresh = Time.instant
       @canvas_failed = false
     end
 
     def active? : Bool
-      !@handle.nil?
+      @overlay_tab.active?
     end
 
     # ダッシュボードのアイコンに出る「閉じる」が押されたときに呼ぶ。渡したときだけ「閉じる」のボタンを出す。
@@ -100,20 +102,10 @@ module Dashboard
     def tick(now : Time::Instant = Time.instant) : Nil
       return if @canvas_failed
       return if @suspended.call
-      unless @repository.opened?
-        # 接続がこちらの知らないうちに閉じていたら、前の接続で作ったタブはもう無い。
-        @handle = nil
-        @drawn = nil
-        return connect(now)
-      end
-
-      if @repository.quit_requested?
-        Log.info { "SteamVR が終了するため、ダッシュボードを閉じる" }
-        release
-        # 終了の途中でつなぎ直すと、SteamVR の終了を待たせる。
-        @next_open = now + RETRY_INTERVAL
-        return
-      end
+      # タブを作った拍は、作ったときに描いてあるので、ここで終える。
+      had = @overlay_tab.active?
+      return unless @overlay_tab.tick(now)
+      return unless had
 
       acted = pointer(now)
       # 惰性で動いている欄は、入力が無い拍でも進める。
@@ -216,7 +208,7 @@ module Dashboard
     #
     # 最初から入れておく文字は、いま描いてある画面の項目から取る。利用者が見て押した値と同じにするためである。
     private def edit(key : String) : Nil
-      handle = @handle
+      handle = @overlay_tab.handle
       return unless handle
 
       setting = (@drawn || @snapshot.call).settings.each.flat_map(&.settings.each).find do |candidate|
@@ -234,16 +226,15 @@ module Dashboard
 
     # 押された位置と打たれた文字を読み、処理を行う。何か処理したら真を返す。
     private def pointer(now : Time::Instant) : Bool
-      handle = @handle
+      handle = @overlay_tab.handle
       return false unless handle
 
       acted = false
       input = @repository.input(handle, View::HEIGHT)
       if input.closed && (on_closed = @on_closed)
         Log.info { "ダッシュボードのアイコンから閉じられたため、タブを消す" }
-        release
         # 休みが明けたら、間隔を待たずにつなぎ直す。
-        @next_open = now
+        release
         on_closed.call
         return true
       end
@@ -477,17 +468,8 @@ module Dashboard
       release
     end
 
-    private def connect(now : Time::Instant) : Nil
-      return if now < @next_open
-      @next_open = now + RETRY_INTERVAL
-      return unless @repository.open
-
-      handle = @repository.create_dashboard(OVERLAY_KEY, @name, WIDTH_M)
-      unless handle
-        release
-        return
-      end
-      @handle = handle
+    # タブを作った直後に、画面を最初の状態へ戻し、操作とアイコンを用意して描く。
+    private def prepare(handle : UInt64) : Nil
       @drawn = nil
       @page = Page::Status
       @tab = nil
@@ -506,7 +488,6 @@ module Dashboard
       if @on_closed && !@repository.enable_close(handle)
         Log.warn { "ダッシュボードのアイコンに「閉じる」を出せなかった" }
       end
-      Log.info { "ダッシュボードのタブを作った" }
       draw_icon
       draw
     end
@@ -528,7 +509,7 @@ module Dashboard
     # 見えていない間も渡す。開いた瞬間に古い画面を見せないためである。
     # 状態が変わるのは接続の増減、通知、ページの切り替え、設定の変更のときだけで、変わらない間は何も描かない。
     private def draw : Nil
-      handle = @handle
+      handle = @overlay_tab.handle
       return unless handle
 
       snapshot = @snapshot.call
@@ -563,13 +544,15 @@ module Dashboard
     end
 
     private def release : Nil
-      @handle.try { |handle| @repository.destroy(handle) }
-      @handle = nil
+      @overlay_tab.release
+    end
+
+    # タブが使えなくなったら、前のタブに合わせて持っていたものを捨てる。
+    private def forget : Nil
       @drawn = nil
       @grab = nil
       @glide = nil
       @hits.clear
-      @repository.close
     end
   end
 end
