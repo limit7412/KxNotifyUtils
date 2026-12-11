@@ -12,7 +12,7 @@ dependencies:
     version: ~> 0.7.0
   ovr_overlaykit_cr:
     github: limit7412/ovr_overlaykit_cr
-    version: ~> 0.1.0
+    version: ~> 0.1.1
 
 targets:
   kx_notify_utils:
