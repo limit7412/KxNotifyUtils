@@ -40,13 +40,7 @@ module Dashboard
         y += DETAIL_LINE_H
       end
 
-      return if sheets.size < 2
-
-      pager(canvas, hits, MARGIN, "<", index > 0 ? index - 1 : nil)
-      canvas.text(
-        MARGIN + PAGER_W + PAGER_TEXT_W / 2, FOOTER_TOP + FOOTER_H / 2, "#{index + 1} / #{sheets.size}",
-        SMALL_SIZE, TEXT, align: Align::Center)
-      pager(canvas, hits, MARGIN + PAGER_W + PAGER_TEXT_W, ">", index < sheets.size - 1 ? index + 1 : nil)
+      settings_page.pager(canvas, hits, MARGIN, index, sheets.size) if sheets.size > 1
     end
 
     # 内容のページが何枚に分かれるか。
@@ -73,12 +67,12 @@ module Dashboard
 
     private def build_detail_sheets(canvas : Canvas, row : Row) : Array(Array(DetailLine))
       width = WIDTH - MARGIN * 2 - 8.0
-      lines = wrap(canvas, row.title, BODY_SIZE, width, bold: true).map { |text| DetailLine.new(text, bold: true) }
+      lines = OvrOverlaykit::Text.wrap(canvas, row.title, BODY_SIZE, width, bold: true).map { |text| DetailLine.new(text, bold: true) }
       lines << DetailLine.new("", gap: true)
       if row.body.strip.empty?
         lines << DetailLine.new(t("dashboard.detail.no_body"), muted: true)
       else
-        wrap(canvas, row.body, BODY_SIZE, width).each { |text| lines << DetailLine.new(text) }
+        OvrOverlaykit::Text.wrap(canvas, row.body, BODY_SIZE, width).each { |text| lines << DetailLine.new(text) }
       end
 
       limit = FOOTER_TOP - FOOTER_GAP

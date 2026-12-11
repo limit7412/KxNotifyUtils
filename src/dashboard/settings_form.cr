@@ -10,9 +10,10 @@ module Dashboard
   # 通知の扱いを決めるタブ（既定の通知設定、アプリ別ルール）を同じ内容で並べる。
   # ここには、その部品と共通のタブ、画面の値を持つ入れ物を置く。
   #
+  # 値の入れ物と、行を作る小道具（check、choice、spin など）は、ライブラリの OvrOverlaykit::SettingsForm が持つ。
   # 画面の値は、行の名前をキーにした 4 つの入れ物（文字、チェック、選択、数値）に持つ。
   # 版ごとのクラスは、設定をこの入れ物へ流し込み（load）、保存のときに入れ物から設定を組み立てる（collect）。
-  abstract class SettingsForm
+  abstract class SettingsForm < OvrOverlaykit::SettingsForm
     TIMEOUT_MODES   = %w[dynamic fixed]
     FILTER_MODES    = %w[blacklist whitelist]
     LOG_LEVELS      = %w[trace debug info notice warn error fatal none]
@@ -40,25 +41,11 @@ module Dashboard
       "dynamic_timeout.max"           => "settings.defaults.dynamic_max",
     }
 
-    # 0.0〜1.0 の割合の目盛り。設定ウィンドウのスライダと同じく 0.01 刻みで持つ。
-    SLIDER_SCALE = 100
-    # 割合を 1 回押して動かす幅。細かい値は、値を押してキーボードで打つ。
-    SLIDER_STEP = 5
-
     def initialize(@translate : Proc(String, Hash(String, String), String))
-      @texts = {} of String => String
-      @checks = {} of String => Bool
-      @choices = {} of String => String
-      @numbers = {} of String => Int32
+      super()
       @rules = [] of ::Config::Rule
       @selected_rule = -1
       @observed = ""
-      # 画面で何かを変えたか。変えていなければ、外で変わった設定をそのまま読み直す。
-      @edited = false
-      @message = ""
-      @press = {} of String => Proc(Int32, Nil)
-      @type = {} of String => Proc(String, Nil)
-      @rows = [] of Setting
     end
 
     # 観測したアプリ。app_id からアプリ名を引く。アプリ別ルールの条件を選ぶ行に使う。
@@ -74,22 +61,12 @@ module Dashboard
       @translate.call(key, vars)
     end
 
-    # キーボードで打った文字を受け取る。
-    def input(key : String, text : String) : Nil
-      handler = @type[key]?
-      return unless handler
-
-      @message = ""
-      handler.call(text)
+    private def invalid_integer(label : String, value : String) : String
+      t("dashboard.settings.not_integer", {"label" => label, "value" => value})
     end
 
-    # 行が押された。下の帯のボタンは版ごとのクラスが先に受ける。
-    private def press_row(key : String, direction : Int32) : Nil
-      handler = @press[key]?
-      return unless handler
-
-      @message = ""
-      handler.call(direction)
+    private def invalid_number(label : String, value : String) : String
+      t("dashboard.settings.not_number", {"label" => label, "value" => value})
     end
 
     # 下の帯は 1 行しか出せない。最初の誤りを出し、残りは件数で知らせる。
@@ -99,129 +76,12 @@ module Dashboard
       "#{t(title)}: #{first.lines.first? || ""}#{rest}"
     end
 
-    private def touch : Nil
-      @edited = true
-    end
-
-    # 以降は行を作る小道具である。作った行は、いま組み立てているタブへ入る。
-
-    private def tab(key : String, label : String, &) : SettingsTab
-      @rows = [] of Setting
-      yield
-      SettingsTab.new(key, label, @rows)
-    end
-
-    private def heading(label : String) : Nil
-      @rows << Setting.new("", label, SettingKind::Heading)
-    end
-
-    private def note(text : String) : Nil
-      @rows << Setting.new("", text, SettingKind::Note)
-    end
-
-    # 長い文を、枠の中で送って読む欄。
-    private def document(text : String) : Nil
-      @rows << Setting.new("", text, SettingKind::Document)
-    end
-
-    private def check(key : String, label : String) : Nil
-      @rows << Setting.new(key, label, SettingKind::Toggle, on: @checks[key]? || false)
-      @press[key] = ->(_direction : Int32) do
-        @checks[key] = !(@checks[key]? || false)
-        touch
-      end
-    end
-
-    # 候補から選ぶ行。group があれば、候補の文言を辞書から引く。押せない行は、いまの値だけを出す。
+    # 候補から選ぶ行のうち、候補の文言を辞書から引くもの。group は辞書の中の枠の名前である。
     private def choice(
-      key : String, label : String, items : Array(String), group : String? = nil,
+      key : String, label : String, items : Array(String), group : String,
       enabled : Bool = true, on_change : Proc(Nil)? = nil,
     ) : Nil
-      current = @choices[key]? || items.first
-      shown = group ? t("settings.choice.#{group}.#{current}") : current
-      unless enabled
-        @rows << Setting.new(key, label, SettingKind::Text, value: shown)
-        return
-      end
-
-      @rows << Setting.new(key, label, SettingKind::Choice, value: shown)
-      @press[key] = ->(direction : Int32) do
-        index = items.index(@choices[key]? || items.first) || 0
-        @choices[key] = items[(index + (direction.zero? ? 1 : direction)) % items.size]
-        touch
-        on_change.try(&.call)
-      end
-    end
-
-    # 整数の行。左右のボタンで動かすほか、値を押すとキーボードで打てる。
-    private def spin(key : String, label : String, min : Int32, max : Int32, step : Int32 = 1) : Nil
-      value = @numbers[key]? || min
-      @rows << Setting.new(key, label, SettingKind::Stepper, value: value.to_s, edit: value.to_s)
-      @press[key] = ->(direction : Int32) do
-        @numbers[key] = ((@numbers[key]? || min) + direction * step).clamp(min, max)
-        touch
-      end
-      @type[key] = ->(text : String) do
-        typed = text.strip.to_i?
-        if typed
-          @numbers[key] = typed.clamp(min, max)
-          touch
-        else
-          @message = t("dashboard.settings.not_integer", {"label" => label, "value" => text})
-        end
-      end
-    end
-
-    private def spin(key : String, label : String, range : Range(Int32, Int32), step : Int32 = 1) : Nil
-      spin(key, label, range.begin, range.end, step)
-    end
-
-    # 0.0〜1.0 の割合の行。設定ウィンドウのスライダにあたる。
-    private def slider(key : String, label : String) : Nil
-      shown = sprintf("%.2f", (@numbers[key]? || 0).to_f / SLIDER_SCALE)
-      @rows << Setting.new(key, label, SettingKind::Stepper, value: shown, edit: shown)
-      @press[key] = ->(direction : Int32) do
-        @numbers[key] = ((@numbers[key]? || 0) + direction * SLIDER_STEP).clamp(0, SLIDER_SCALE)
-        touch
-      end
-      @type[key] = ->(text : String) do
-        typed = text.strip.to_f64?
-        if typed && typed.finite?
-          @numbers[key] = (typed * SLIDER_SCALE).round.to_i.clamp(0, SLIDER_SCALE)
-          touch
-        else
-          @message = t("dashboard.settings.not_number", {"label" => label, "value" => text})
-        end
-      end
-    end
-
-    # 文字を打つ行。numeric なら、数値として読めない入力は受け取らずに知らせる。
-    # blank は、numeric の欄を空にしてよいかを表す。
-    private def entry(
-      key : String, label : String, enabled : Bool = true, numeric : Bool = false, blank : Bool = false,
-      multiline : Bool = false,
-    ) : Nil
-      value = @texts[key]? || ""
-      @rows << Setting.new(key, label, SettingKind::Text, value: value, edit: enabled ? value : nil, multiline: multiline)
-      return unless enabled
-
-      @type[key] = ->(text : String) do
-        if numeric && !(blank && text.strip.empty?) && !finite?(text)
-          @message = t("dashboard.settings.not_number", {"label" => label, "value" => text})
-        else
-          @texts[key] = text
-          touch
-        end
-      end
-    end
-
-    private def finite?(text : String) : Bool
-      text.strip.to_f64?.try(&.finite?) || false
-    end
-
-    private def button(key : String, label : String, enabled : Bool = true, &block : -> Nil) : Nil
-      @rows << Setting.new(key, label, SettingKind::Button, on: enabled)
-      @press[key] = ->(_direction : Int32) { block.call } if enabled
+      choice(key, label, items, ->(value : String) { t("settings.choice.#{group}.#{value}") }, enabled, on_change)
     end
 
     # 以降は、版に共通の枠とタブである。
@@ -609,31 +469,6 @@ module Dashboard
         errors << "ルールの #{field} に整数以外が入っている: #{raw}" if parsed.nil? && errors
         parsed
       end
-    end
-
-    private def ratio(value : Float64) : Int32
-      (value * SLIDER_SCALE).round.to_i.clamp(0, SLIDER_SCALE)
-    end
-
-    private def checked?(key : String) : Bool
-      @checks[key]? || false
-    end
-
-    private def text(key : String) : String
-      @texts[key]? || ""
-    end
-
-    private def trimmed(key : String) : String
-      text(key).strip
-    end
-
-    private def number_value(key : String) : Int32
-      @numbers[key]? || 0
-    end
-
-    private def selected(key : String, items : Array(String)) : String
-      value = @choices[key]?
-      value && items.includes?(value) ? value : items.first
     end
 
     private def number(key : String, label : String, errors : Array(String)) : Float64

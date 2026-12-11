@@ -1263,7 +1263,7 @@ describe "設定のページの、中で送れる欄" do
     shown.should eq Array.new(shown.size) { |index| "表記 #{index}" }
     # 1 回で、見えている行数より 1 行少なく送る。前の画面の最後の行が、次の画面の先頭に残る。
     hits.map(&.action).select(&.starts_with?("inner:")).should eq ["inner:#{shown.size - 1}"]
-    view.document.should eq Dashboard::View::DocumentState.new(0, 60 - shown.size)
+    view.settings_page.scroll_state.should eq OvrOverlaykit::ScrollState.new(0, 60 - shown.size)
     # 枚は 1 つなので、枚送りは出ない。
     hits.any?(&.action.starts_with?("scroll:")).should be_false
   end
@@ -1282,7 +1282,7 @@ describe "設定のページの、中で送れる欄" do
     shown.first.should eq "表記 #{last}"
     shown.last.should eq "表記 59"
     hits.map(&.action).select(&.starts_with?("inner:")).should eq ["inner:#{last - step}"]
-    view.document.should eq Dashboard::View::DocumentState.new(last, last)
+    view.settings_page.scroll_state.should eq OvrOverlaykit::ScrollState.new(last, last)
   end
 
   it "欄に収まる文では、送るボタンを出さない" do
@@ -1291,7 +1291,7 @@ describe "設定のページの、中で送れる欄" do
 
     shown.should eq ["表記 0", "表記 1", "表記 2"]
     hits.any?(&.action.starts_with?("inner:")).should be_false
-    view.document.should eq Dashboard::View::DocumentState.new(0, 0)
+    view.settings_page.scroll_state.should eq OvrOverlaykit::ScrollState.new(0, 0)
   end
 
   it "残りの高さが足りなければ、見出しごと次の枚へ送る" do
@@ -1303,7 +1303,7 @@ describe "設定のページの、中で送れる欄" do
     canvas = Dashboard::SettingsSpecCanvas.new
     view.render(canvas, snapshot, Dashboard::Page::Settings, "first", 0)
     canvas.texts.should_not contain "ライセンス"
-    view.document.should be_nil
+    view.settings_page.scroll_state.should be_nil
 
     canvas = Dashboard::SettingsSpecCanvas.new
     view.render(canvas, snapshot, Dashboard::Page::Settings, "first", 1)
@@ -1314,9 +1314,9 @@ describe "設定のページの、中で送れる欄" do
   it "欄の無い画面を描いたら、欄の様子を持ち越さない" do
     view = settings_view
     document_render(view, document_tabs)
-    view.document.should_not be_nil
+    view.settings_page.scroll_state.should_not be_nil
     view.render(Dashboard::SettingsSpecCanvas.new, settings_snapshot(tabs: document_tabs), Dashboard::Page::Status)
-    view.document.should be_nil
+    view.settings_page.scroll_state.should be_nil
   end
 end
 
@@ -1361,13 +1361,13 @@ describe "中で送れる欄を送る操作" do
     usecase.tick(now)
     usecase.act(Dashboard::View::ACTION_OPEN_SETTINGS)
     usecase.tick(now + 2.seconds)
-    last = view.document.not_nil!.last
+    last = view.settings_page.scroll_state.not_nil!.last
     frames = overlay.frames
 
     # 負は下（先）へ送る向きである。
     overlay.scrolled = -1.0
     usecase.tick(now + 2100.milliseconds)
-    usecase.inner.should eq Dashboard::Usecase::SCROLL_LINES
+    usecase.inner.should eq OvrOverlaykit::Scroller::SCROLL_LINES
     overlay.frames.should eq frames + 1
 
     overlay.scrolled = 2.0
@@ -1409,7 +1409,7 @@ describe "中で送れる欄を送る操作" do
     usecase.act(Dashboard::View::ACTION_OPEN_SETTINGS)
     usecase.act("inner:9999")
     usecase.tick(now + 2.seconds)
-    usecase.inner.should eq view.document.not_nil!.last
+    usecase.inner.should eq view.settings_page.scroll_state.not_nil!.last
   end
 end
 
@@ -1437,7 +1437,7 @@ describe "中で送れる欄を、トリガーで掴んで送る" do
   it "欄の文の範囲は、右端の送るボタンを含まない" do
     view = settings_view
     _, hits = document_render(view, document_tabs)
-    area = view.document_area.not_nil!
+    area = view.settings_page.scroll_area.not_nil!
     button = hits.find!(&.action.starts_with?("inner:"))
 
     area.contains?(area.x + 10.0, area.y + 10.0).should be_true
@@ -1449,12 +1449,12 @@ describe "中で送れる欄を、トリガーで掴んで送る" do
     view = settings_view
     document_render(view, document_tabs)
     view.render(Dashboard::SettingsSpecCanvas.new, settings_snapshot, Dashboard::Page::Status)
-    view.document_area.should be_nil
+    view.settings_page.scroll_area.should be_nil
   end
 
   it "掴んで上へ動かした行数だけ先へ送り、下へ戻すと元へ戻る" do
     overlay, view, usecase, now = grab_setup
-    area = view.document_area.not_nil!
+    area = view.settings_page.scroll_area.not_nil!
     x = area.x + 20.0
     y = area.y + area.h - 10.0
     frames = overlay.frames
@@ -1484,7 +1484,7 @@ describe "中で送れる欄を、トリガーで掴んで送る" do
 
   it "1 行に満たない動きを重ねても、合わせて 1 行を越えれば送る" do
     overlay, view, usecase, now = grab_setup
-    area = view.document_area.not_nil!
+    area = view.settings_page.scroll_area.not_nil!
     x = area.x + 20.0
     y = area.y + area.h - 10.0
 
@@ -1498,8 +1498,8 @@ describe "中で送れる欄を、トリガーで掴んで送る" do
 
   it "欄の端で止まり、掴んだまま欄の外へ動かしても送り続ける" do
     overlay, view, usecase, now = grab_setup
-    area = view.document_area.not_nil!
-    last = view.document.not_nil!.last
+    area = view.settings_page.scroll_area.not_nil!
+    last = view.settings_page.scroll_state.not_nil!.last
     x = area.x + 20.0
 
     overlay.motions << motion(:press, x, area.y + 10.0)
@@ -1514,7 +1514,7 @@ describe "中で送れる欄を、トリガーで掴んで送る" do
 
   it "トリガーを引かずに動かしても送らない" do
     overlay, view, usecase, now = grab_setup
-    area = view.document_area.not_nil!
+    area = view.settings_page.scroll_area.not_nil!
 
     overlay.motions << motion(:move, area.x + 20.0, area.y + area.h - 10.0)
     overlay.motions << motion(:move, area.x + 20.0, area.y + 10.0)
@@ -1524,7 +1524,7 @@ describe "中で送れる欄を、トリガーで掴んで送る" do
 
   it "欄の外で引いたトリガーでは掴まず、離した位置のボタンを押す" do
     overlay, view, usecase, now = grab_setup
-    area = view.document_area.not_nil!
+    area = view.settings_page.scroll_area.not_nil!
     _, hits = document_render(settings_view, document_tabs)
     down = center(hits.find!(&.action.starts_with?("inner:")))
 
@@ -1539,7 +1539,7 @@ describe "中で送れる欄を、トリガーで掴んで送る" do
 
   it "掴んで離した位置にボタンがあっても押さない" do
     overlay, view, usecase, now = grab_setup
-    area = view.document_area.not_nil!
+    area = view.settings_page.scroll_area.not_nil!
     close = center(document_render(settings_view, document_tabs)[1].find!(&.action.==("tab:second")))
 
     overlay.motions << motion(:press, area.x + 20.0, area.y + 10.0)
@@ -1555,7 +1555,7 @@ describe "中で送れる欄を、トリガーで掴んで送る" do
 
   it "レーザーがタブの外へ出たら手放す" do
     overlay, view, usecase, now = grab_setup
-    area = view.document_area.not_nil!
+    area = view.settings_page.scroll_area.not_nil!
     x = area.x + 20.0
     y = area.y + area.h - 10.0
 
@@ -1569,7 +1569,7 @@ describe "中で送れる欄を、トリガーで掴んで送る" do
 
   it "送るものが無い欄を掴んでも、何も起きない" do
     overlay, view, usecase, now = grab_setup(document_tabs(lines: 2))
-    area = view.document_area.not_nil!
+    area = view.settings_page.scroll_area.not_nil!
     frames = overlay.frames
 
     overlay.motions << motion(:press, area.x + 20.0, area.y + 30.0)
@@ -1586,7 +1586,7 @@ describe "文を掴んで離したあとの惰性" do
 
   it "動かしながら離すと、離したあとも同じ向きへ進み、だんだん遅くなって止まる" do
     overlay, view, usecase, now = grab_setup
-    area = view.document_area.not_nil!
+    area = view.settings_page.scroll_area.not_nil!
     x = area.x + 20.0
     y = area.y + area.h - 10.0
 
@@ -1621,7 +1621,7 @@ describe "文を掴んで離したあとの惰性" do
     overlay, view, usecase, now = grab_setup
     usecase.act("inner:20")
     usecase.tick(now + 50.milliseconds)
-    area = view.document_area.not_nil!
+    area = view.settings_page.scroll_area.not_nil!
     x = area.x + 20.0
     y = area.y + 10.0
 
@@ -1639,7 +1639,7 @@ describe "文を掴んで離したあとの惰性" do
 
   it "止めてから離すと、惰性は付かない" do
     overlay, view, usecase, now = grab_setup
-    area = view.document_area.not_nil!
+    area = view.settings_page.scroll_area.not_nil!
     x = area.x + 20.0
     y = area.y + area.h - 10.0
 
@@ -1657,7 +1657,7 @@ describe "文を掴んで離したあとの惰性" do
 
   it "ゆっくり動かして離したときは、惰性は付かない" do
     overlay, view, usecase, now = grab_setup
-    area = view.document_area.not_nil!
+    area = view.settings_page.scroll_area.not_nil!
     x = area.x + 20.0
     y = area.y + area.h - 10.0
 
@@ -1678,8 +1678,8 @@ describe "文を掴んで離したあとの惰性" do
 
   it "惰性で動いている欄は、欄の端で止まる" do
     overlay, view, usecase, now = grab_setup(document_tabs(lines: 30))
-    area = view.document_area.not_nil!
-    last = view.document.not_nil!.last
+    area = view.settings_page.scroll_area.not_nil!
+    last = view.settings_page.scroll_state.not_nil!.last
     x = area.x + 20.0
     y = area.y + area.h - 10.0
 
@@ -1698,7 +1698,7 @@ describe "文を掴んで離したあとの惰性" do
 
   it "惰性で動いている欄は、トリガーを引くと止まる" do
     overlay, view, usecase, now = grab_setup
-    area = view.document_area.not_nil!
+    area = view.settings_page.scroll_area.not_nil!
     x = area.x + 20.0
     y = area.y + area.h - 10.0
 
@@ -1722,7 +1722,7 @@ describe "文を掴んで離したあとの惰性" do
 
   it "惰性で動いている欄は、スティックで送るか、タブを替えると止まる" do
     overlay, view, usecase, now = grab_setup
-    area = view.document_area.not_nil!
+    area = view.settings_page.scroll_area.not_nil!
     x = area.x + 20.0
     y = area.y + area.h - 10.0
     flick = ->(at : Time::Instant) do
@@ -1751,7 +1751,7 @@ describe "文を掴んで離したあとの惰性" do
 
   it "タブの外へ出て手放したときは、惰性は付かない" do
     overlay, view, usecase, now = grab_setup
-    area = view.document_area.not_nil!
+    area = view.settings_page.scroll_area.not_nil!
     x = area.x + 20.0
     y = area.y + area.h - 10.0
 
@@ -1771,11 +1771,11 @@ describe "中で送れる欄のつまみを、トリガーで掴んで動かす"
   it "溝は送るボタンと同じ列の幅を持ち、ボタンとも文の範囲とも重ならない" do
     view = settings_view
     _, hits = document_render(view, document_tabs)
-    track = view.document_track.not_nil!
-    area = view.document_area.not_nil!
+    track = view.settings_page.scroll_track.not_nil!
+    area = view.settings_page.scroll_area.not_nil!
     buttons = hits.select(&.action.starts_with?("inner:"))
 
-    track.w.should eq Dashboard::View::DOCUMENT_BAR_W
+    track.w.should eq Dashboard::View::SETTINGS_STYLE.document_bar_w
     track.thumb_y.should eq track.y
     track.thumb?(track.y + 1.0).should be_true
     track.thumb?(track.y + track.h - 1.0).should be_false
@@ -1786,18 +1786,18 @@ describe "中で送れる欄のつまみを、トリガーで掴んで動かす"
   it "文が欄に収まるときと、欄を描かなかったときは、溝も無い" do
     view = settings_view
     document_render(view, document_tabs(lines: 2))
-    view.document_track.should be_nil
+    view.settings_page.scroll_track.should be_nil
 
     document_render(view, document_tabs)
-    view.document_track.should_not be_nil
+    view.settings_page.scroll_track.should_not be_nil
     view.render(Dashboard::SettingsSpecCanvas.new, settings_snapshot, Dashboard::Page::Status)
-    view.document_track.should be_nil
+    view.settings_page.scroll_track.should be_nil
   end
 
   it "つまみを掴んで下へ動かすと先へ送り、溝の端まで動かすと欄の端になる" do
     overlay, view, usecase, now = grab_setup
-    track = view.document_track.not_nil!
-    last = view.document.not_nil!.last
+    track = view.settings_page.scroll_track.not_nil!
+    last = view.settings_page.scroll_state.not_nil!.last
     x = track.x + track.w / 2
     y = track.y + track.thumb_h / 2
     range = track.h - track.thumb_h
@@ -1823,7 +1823,7 @@ describe "中で送れる欄のつまみを、トリガーで掴んで動かす"
 
   it "つまみは、速く動かして離しても、離した位置で止まる" do
     overlay, view, usecase, now = grab_setup
-    track = view.document_track.not_nil!
+    track = view.settings_page.scroll_track.not_nil!
     x = track.x + track.w / 2
     y = track.y + track.thumb_h / 2
     range = track.h - track.thumb_h
@@ -1847,8 +1847,8 @@ describe "中で送れる欄のつまみを、トリガーで掴んで動かす"
 
   it "溝の、つまみの無いところで引くと、つまみの中央をそこへ合わせて掴む" do
     overlay, view, usecase, now = grab_setup
-    track = view.document_track.not_nil!
-    last = view.document.not_nil!.last
+    track = view.settings_page.scroll_track.not_nil!
+    last = view.settings_page.scroll_state.not_nil!.last
     x = track.x + 2.0
 
     overlay.motions << motion(:press, x, track.y + track.h / 2)
@@ -1863,7 +1863,7 @@ describe "中で送れる欄のつまみを、トリガーで掴んで動かす"
 
   it "つまみを掴んで離した位置にボタンがあっても押さない" do
     overlay, view, usecase, now = grab_setup
-    track = view.document_track.not_nil!
+    track = view.settings_page.scroll_track.not_nil!
     tab = center(document_render(settings_view, document_tabs)[1].find!(&.action.==("tab:second")))
 
     overlay.motions << motion(:press, track.x + 2.0, track.y + 2.0)
