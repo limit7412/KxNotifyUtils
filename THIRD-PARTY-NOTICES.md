@@ -28,6 +28,14 @@ Crystal 自体が同梱する Boehm GC（MIT 系のライセンス）と PCRE2�
 
 libui-ng の Crystal バインディング。
 
+## ovr_overlaykit_cr
+
+- ライセンス: MIT License
+- https://github.com/limit7412/ovr_overlaykit_cr
+
+SteamVR のダッシュボードへ出す画面の下の層（描画、IVROverlay への接続、レーザーの入力）に用いる。
+ソースを取り込んでビルドする。
+
 ## OpenVR SDK
 
 - ライセンス: BSD 3-Clause License

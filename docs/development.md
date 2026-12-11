@@ -151,7 +151,7 @@ CI もこの 2 段構成を採っている。
 Linux のジョブで書式と単体テストとクロスコンパイルを回し、Windows のジョブでシムを含む実際のビルドと単体テストを行う。
 
 Frame 版は 3 つ目のジョブが arm のランナー（`ubuntu-24.04-arm`）でビルドする。
-`scripts/build-frame.sh` でビルドし、`scripts/verify-frame.sh` で、aarch64 向けであること、動的な依存が glibc だけであること、要求する glibc が 2.39 以下であること、起動して版を表示できることを確かめる。
+`scripts/build-frame.sh` でビルドし（shard は `shards install --skip-postinstall` で取得する）、`scripts/verify-frame.sh` で、aarch64 向けであること、動的な依存が glibc だけであること、要求する glibc が 2.39 以下であること、起動して版を表示できることを確かめる。
 
 OpenSSL を静的に取り込むので、認証局の証明書を探す既定の場所は、ビルドした環境のもの（Ubuntu の `/usr/lib/ssl`）が実行ファイルに埋まる。
 SteamOS にはこの場所が無く、そのままでは HTTPS の接続がすべて `unregistered scheme` で失敗する。

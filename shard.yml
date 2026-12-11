@@ -10,6 +10,9 @@ dependencies:
   uing:
     github: kojix2/uing
     version: ~> 0.7.0
+  ovr_overlaykit_cr:
+    github: limit7412/ovr_overlaykit_cr
+    version: ~> 0.1.0
 
 targets:
   kx_notify_utils:

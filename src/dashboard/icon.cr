@@ -1,4 +1,4 @@
-require "./canvas"
+require "./overlaykit"
 
 module Dashboard
   # ダッシュボードのタブに付けるアイコン。
