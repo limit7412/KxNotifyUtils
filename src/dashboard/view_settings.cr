@@ -86,19 +86,8 @@ module Dashboard
     private def header_button(canvas : Canvas, hits : Array(Hit), label : String, action : String) : Nil
       x = WIDTH - MARGIN - HEADER_BUTTON_W
       y = 44.0 - HEADER_BUTTON_H / 2
-      button(canvas, x, y, HEADER_BUTTON_W, HEADER_BUTTON_H, enabled: true)
-      text, size = fit(canvas, label, BODY_SIZE, HEADER_BUTTON_W - 20.0)
-      canvas.text(x + HEADER_BUTTON_W / 2, 44.0, text, size, TEXT, align: Align::Center)
+      WIDGETS.button(canvas, x, y, HEADER_BUTTON_W, HEADER_BUTTON_H, label)
       hits << Hit.new(x, y, HEADER_BUTTON_W, HEADER_BUTTON_H, action)
-    end
-
-    # 押せるボタンの地と縁。押せるものは縁を強調の色にし、押せないものは線の色へ落とす。
-    # filled は、今押すべきボタンを強調の色で塗る。上に載せる文字は背景の色にする。
-    private def button(
-      canvas : Canvas, x : Float64, y : Float64, width : Float64, height : Float64, enabled : Bool, filled : Bool = false,
-    ) : Nil
-      canvas.fill_rect(x, y, width, height, filled ? ACCENT : BUTTON, radius: CONTROL_RADIUS)
-      canvas.stroke_rect(x, y, width, height, enabled ? ACCENT : LINE, radius: CONTROL_RADIUS, line: CONTROL_BORDER)
     end
 
     private def settings_page(
@@ -277,8 +266,7 @@ module Dashboard
     end
 
     private def document_button(canvas : Canvas, hits : Array(Hit), x : Float64, y : Float64, label : String, target : Int32?) : Nil
-      canvas.fill_rect(x, y, DOCUMENT_BAR_W, DOCUMENT_BUTTON_H, BUTTON, radius: CONTROL_RADIUS)
-      canvas.text(x + DOCUMENT_BAR_W / 2, y + DOCUMENT_BUTTON_H / 2, label, SMALL_SIZE, target ? ACCENT : MUTED, bold: true, align: Align::Center)
+      WIDGETS.arrow(canvas, x, y, DOCUMENT_BAR_W, DOCUMENT_BUTTON_H, label, enabled: !target.nil?, size: SMALL_SIZE)
       hits << Hit.new(x, y, DOCUMENT_BAR_W, DOCUMENT_BUTTON_H, "#{ACTION_INNER_PREFIX}#{target}") if target
     end
 
@@ -357,9 +345,7 @@ module Dashboard
       tabs.each_with_index do |tab, index|
         width = widths[index]
         selected = tab.key == current.key
-        canvas.fill_rect(x, TAB_TOP, width, TAB_H, selected ? ACCENT : PANEL, radius: TAB_RADIUS)
-        text, size = fit(canvas, tab.label, SMALL_SIZE, width - pad)
-        canvas.text(x + width / 2, TAB_TOP + TAB_H / 2, text, size, selected ? BACKGROUND : TEXT, bold: selected, align: Align::Center)
+        WIDGETS.tab(canvas, x, TAB_TOP, width, TAB_H, tab.label, selected, size: SMALL_SIZE, padding: pad / 2)
         hits << Hit.new(x, TAB_TOP, width, TAB_H, "#{ACTION_TAB_PREFIX}#{tab.key}")
         x += width + TAB_GAP
       end
@@ -387,10 +373,7 @@ module Dashboard
         x = right - width
         # 保存していない変更がある間は、保存のボタンを目立たせる。
         primary = button.on && button.value == "primary" && bar.dirty
-        button(canvas, x, FOOTER_TOP, width, FOOTER_H, enabled: button.on, filled: primary)
-        text, size = fit(canvas, button.label, BODY_SIZE, width - 16.0)
-        color = primary ? BACKGROUND : (button.on ? TEXT : MUTED)
-        canvas.text(x + width / 2, FOOTER_TOP + FOOTER_H / 2, text, size, color, bold: primary, align: Align::Center)
+        WIDGETS.button(canvas, x, FOOTER_TOP, width, FOOTER_H, button.label, enabled: button.on, primary: primary)
         hits << Hit.new(x, FOOTER_TOP, width, FOOTER_H, View.set_action(button.key, 0)) if button.on
         right = x - 12.0
       end
@@ -403,8 +386,7 @@ module Dashboard
     end
 
     private def pager(canvas : Canvas, hits : Array(Hit), x : Float64, label : String, target : Int32?) : Nil
-      canvas.fill_rect(x, FOOTER_TOP, PAGER_W, FOOTER_H, BUTTON, radius: CONTROL_RADIUS)
-      canvas.text(x + PAGER_W / 2, FOOTER_TOP + FOOTER_H / 2, label, HEADING_SIZE, target ? ACCENT : MUTED, bold: true, align: Align::Center)
+      WIDGETS.arrow(canvas, x, FOOTER_TOP, PAGER_W, FOOTER_H, label, enabled: !target.nil?)
       hits << Hit.new(x, FOOTER_TOP, PAGER_W, FOOTER_H, "#{ACTION_SCROLL_PREFIX}#{target}") if target
     end
 
@@ -464,21 +446,15 @@ module Dashboard
 
     # 入と切の表示。
     private def pill(canvas : Canvas, x : Float64, y : Float64, width : Float64, setting : Setting) : Nil
-      canvas.fill_rect(x, y, width, CONTROL_H, setting.on ? OK : BUTTON, radius: CONTROL_H / 2)
       label = t(setting.on ? "dashboard.settings.on" : "dashboard.settings.off")
-      value, value_size = fit(canvas, label, BODY_SIZE, width - 16.0)
-      canvas.text(x + width / 2, y + CONTROL_H / 2, value, value_size, setting.on ? BACKGROUND : MUTED, bold: true, align: Align::Center)
+      WIDGETS.toggle(canvas, x, y, width, CONTROL_H, setting.on, label)
     end
 
     # 文字を打つ欄。押すとキーボードが出る。
     private def text_box(canvas : Canvas, hits : Array(Hit), setting : Setting, x : Float64, y : Float64, width : Float64) : Nil
       top = y + (SETTING_H - CONTROL_H) / 2
-      canvas.fill_rect(x, top, width, CONTROL_H, PANEL, radius: CONTROL_RADIUS)
-      canvas.stroke_rect(x, top, width, CONTROL_H, LINE, radius: CONTROL_RADIUS, line: 1.0)
-      # 複数行の値は、1 行へつないで出す。欄は 1 行ぶんしか無い。
-      value, size = fit(canvas, setting.value.lines.join(" / "), BODY_SIZE, width - 20.0)
-      # 打てない欄は色を落とす。
-      canvas.text(x + 10.0, y + SETTING_H / 2, value, size, setting.edit ? TEXT : MUTED)
+      # 複数行の値は、1 行へつないで出す。欄は 1 行ぶんしか無い。打てない欄は色が落ちる。
+      WIDGETS.text_box(canvas, x, top, width, CONTROL_H, setting.value.lines.join(" / "), enabled: !setting.edit.nil?)
       hits << Hit.new(x, y, width + 12.0, SETTING_H, "#{ACTION_EDIT_PREFIX}#{setting.key}") if setting.edit
     end
 
@@ -487,22 +463,14 @@ module Dashboard
       control_top = y + (SETTING_H - CONTROL_H) / 2
       # 数値は記号で増減を表す。候補は並びを前後へ移るので、向きを表す記号にする。
       previous, following = setting.kind.stepper? ? {"−", "+"} : {"<", ">"}
-      next_x = WIDTH - MARGIN - 12.0 - ARROW_W
-      value_x = next_x - value_w
-      previous_x = value_x - ARROW_W
-      arrow(canvas, hits, previous_x, control_top, previous, View.set_action(setting.key, -1))
-      value, value_size = fit(canvas, setting.value, BODY_SIZE, value_w - 12.0)
-      canvas.text(value_x + value_w / 2, y + SETTING_H / 2, value, value_size, TEXT, align: Align::Center)
-      arrow(canvas, hits, next_x, control_top, following, View.set_action(setting.key, 1))
+      left = WIDTH - MARGIN - 12.0 - ARROW_W * 2 - value_w
+      previous_x, value_x, next_x = WIDGETS.stepper(
+        canvas, left, control_top, CONTROL_H, setting.value, ARROW_W, value_w, {previous, following})
+      # 押せる範囲は行の高さいっぱいに取る。見た目より広いほうが、レーザーで外しにくい。
+      hits << Hit.new(previous_x, y, ARROW_W, SETTING_H, View.set_action(setting.key, -1))
+      hits << Hit.new(next_x, y, ARROW_W, SETTING_H, View.set_action(setting.key, 1))
       # 数値は、値を押すとキーボードで打てる。大きく動かすときに、ボタンを何度も押さずに済む。
       hits << Hit.new(value_x, y, value_w, SETTING_H, "#{ACTION_EDIT_PREFIX}#{setting.key}") if setting.edit
-    end
-
-    private def arrow(canvas : Canvas, hits : Array(Hit), x : Float64, y : Float64, label : String, action : String) : Nil
-      canvas.fill_rect(x, y, ARROW_W, CONTROL_H, BUTTON, radius: CONTROL_RADIUS)
-      canvas.text(x + ARROW_W / 2, y + CONTROL_H / 2, label, HEADING_SIZE, ACCENT, bold: true, align: Align::Center)
-      # 押せる範囲は行の高さいっぱいに取る。見た目より広いほうが、レーザーで外しにくい。
-      hits << Hit.new(x, y - (SETTING_H - CONTROL_H) / 2, ARROW_W, SETTING_H, action)
     end
 
     # ボタンの行。幅は文言に合わせ、左へ寄せる。押せないボタンは色を落とし、押せる場所を作らない。
@@ -511,9 +479,7 @@ module Dashboard
     private def button_row(canvas : Canvas, hits : Array(Hit), setting : Setting, y : Float64) : Nil
       full = WIDTH - MARGIN * 2
       width = (canvas.text_width(setting.label, BODY_SIZE) + 40.0).clamp(160.0, full)
-      button(canvas, MARGIN, y, width, SETTING_H, enabled: setting.on)
-      text, size = fit(canvas, setting.label, BODY_SIZE, width - 24.0)
-      canvas.text(MARGIN + width / 2, y + SETTING_H / 2, text, size, setting.on ? TEXT : MUTED, align: Align::Center)
+      WIDGETS.button(canvas, MARGIN, y, width, SETTING_H, setting.label, enabled: setting.on)
       return unless setting.on
 
       action = setting.key.starts_with?(ACTION_TAB_PREFIX) ? setting.key : View.set_action(setting.key, 0)

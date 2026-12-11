@@ -16,35 +16,30 @@ module Dashboard
     # 等倍では、ダッシュボードで引き伸ばされた字の輪郭がにじんだ。
     PC_PIXEL_SCALE = 2
 
-    BACKGROUND = Color.hex(0x15171c)
-    PANEL      = Color.hex(0x1f232b)
-    LINE       = Color.hex(0x333944)
-    TEXT       = Color.hex(0xe8eaee)
-    MUTED      = Color.hex(0x9aa3b2)
-    ACCENT     = Color.hex(0x5aa9ff)
-    OK         = Color.hex(0x4cc38a)
-    WARN       = Color.hex(0xe5b454)
-    NG         = Color.hex(0xef6b6b)
+    # 色、字の大きさ、部品の形は、ライブラリ（ovr_overlaykit_cr）の既定のテーマから取る。
+    # KxFrameControllerManager も同じテーマを使う。SteamVR のダッシュボードでは 2 つのタブが隣に並ぶので、
+    # 同じ作者の道具だと分かるようにしている。部品（ボタン、入と切、タブなど）は WIDGETS が描く。
+    THEME   = OvrOverlaykit::Theme.default
+    WIDGETS = OvrOverlaykit::Widgets.new(THEME)
+
+    BACKGROUND = THEME.roles.background
+    PANEL      = THEME.roles.panel
+    LINE       = THEME.roles.line
+    TEXT       = THEME.roles.text
+    MUTED      = THEME.roles.muted
+    ACCENT     = THEME.roles.accent
+    WARN       = THEME.roles.warn
     # 押せる部品の地。
-    BUTTON = Color.hex(0x2a2f39)
+    BUTTON = THEME.roles.control
 
-    # 色の使い方と部品の形は、KxFrameControllerManager のダッシュボードに合わせてある。
-    # SteamVR のダッシュボードでは 2 つのタブが隣に並ぶので、同じ作者の道具だと分かるようにする。
-    # 値を変えるときは、向こうの src/dashboard/view.cr と合わせる。
-    #
-    # 情報をまとめる枠の角の丸み。
-    PANEL_RADIUS = 14.0
-    # ボタンなど、押せる部品の角の丸みと、縁の線の太さ。
-    CONTROL_RADIUS = 10.0
-    CONTROL_BORDER =  2.0
-    # タブの角の丸み。
-    TAB_RADIUS = 12.0
+    # 中で送れる欄の角の丸み。押せる部品と同じにする。
+    CONTROL_RADIUS = THEME.components.control_radius
 
-    MARGIN       = 24.0
-    TITLE_SIZE   = 26.0
-    HEADING_SIZE = 22.0
-    BODY_SIZE    = 20.0
-    SMALL_SIZE   = 16.0
+    MARGIN       = THEME.components.margin
+    TITLE_SIZE   = THEME.type.title
+    HEADING_SIZE = THEME.type.heading
+    BODY_SIZE    = THEME.type.body
+    SMALL_SIZE   = THEME.type.small
 
     CARD_TOP = 84.0
     CARD_H   = 96.0
@@ -101,12 +96,17 @@ module Dashboard
     end
 
     private def color(tone : Tone) : Color
+      WIDGETS.color(widget_tone(tone))
+    end
+
+    # 画面へ出す内容の良し悪しを、ライブラリの色分けへ割り当てる。
+    private def widget_tone(tone : Tone) : OvrOverlaykit::Tone
       case tone
-      in .ok?     then OK
-      in .warn?   then WARN
-      in .ng?     then NG
-      in .muted?  then MUTED
-      in .accent? then ACCENT
+      in .ok?     then OvrOverlaykit::Tone::Ok
+      in .warn?   then OvrOverlaykit::Tone::Warn
+      in .ng?     then OvrOverlaykit::Tone::Ng
+      in .muted?  then OvrOverlaykit::Tone::Muted
+      in .accent? then OvrOverlaykit::Tone::Accent
       end
     end
 
@@ -132,9 +132,9 @@ module Dashboard
     end
 
     private def card(canvas : Canvas, x : Float64, width : Float64, card : Card) : Nil
-      canvas.fill_rect(x, CARD_TOP, width, CARD_H, PANEL, radius: PANEL_RADIUS)
+      WIDGETS.panel(canvas, x, CARD_TOP, width, CARD_H)
       canvas.text(x + 18.0, CARD_TOP + 28.0, fit(canvas, card.title, SMALL_SIZE, width - 36.0)[0], SMALL_SIZE, MUTED)
-      canvas.fill_rect(x + 18.0, CARD_TOP + 56.0, 12.0, 12.0, color(card.tone), radius: 6.0)
+      WIDGETS.status_dot(canvas, x + 24.0, CARD_TOP + 62.0, widget_tone(card.tone))
       text, size = fit(canvas, card.value, BODY_SIZE, width - 36.0 - 22.0)
       canvas.text(x + 40.0, CARD_TOP + 62.0, text, size, TEXT)
     end
@@ -147,7 +147,7 @@ module Dashboard
 
       top = RECENT_TOP + 28.0
       if snapshot.rows.empty?
-        canvas.fill_rect(MARGIN, top, WIDTH - MARGIN * 2, ROW_H, PANEL, radius: PANEL_RADIUS)
+        WIDGETS.panel(canvas, MARGIN, top, WIDTH - MARGIN * 2, ROW_H)
         canvas.text(MARGIN + 18.0, top + ROW_H / 2, t("dashboard.recent.empty"), BODY_SIZE, MUTED)
         return
       end
@@ -160,7 +160,7 @@ module Dashboard
 
       rows.each_with_index do |row, index|
         y = top + index * (ROW_H + ROW_GAP)
-        canvas.fill_rect(MARGIN, y, WIDTH - MARGIN * 2, ROW_H, PANEL, radius: PANEL_RADIUS)
+        WIDGETS.panel(canvas, MARGIN, y, WIDTH - MARGIN * 2, ROW_H)
         canvas.text(MARGIN + 18.0, y + ROW_H / 2, row.at.to_s("%H:%M"), BODY_SIZE, MUTED)
         label, label_size = labels[index]
         canvas.text(MARGIN + 100.0, y + ROW_H / 2, label, label_size, color(row.label_tone))
