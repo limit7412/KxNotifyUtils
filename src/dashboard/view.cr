@@ -32,9 +32,6 @@ module Dashboard
     # 押せる部品の地。
     BUTTON = THEME.roles.control
 
-    # 中で送れる欄の角の丸み。押せる部品と同じにする。
-    CONTROL_RADIUS = THEME.components.control_radius
-
     MARGIN       = THEME.components.margin
     TITLE_SIZE   = THEME.type.title
     HEADING_SIZE = THEME.type.heading
@@ -75,9 +72,8 @@ module Dashboard
       scroll : Int32 = 0, notice : String = "", detail : Row? = nil, inner : Int32 = 0,
     ) : Array(Hit)
       canvas.clear(BACKGROUND)
-      @document = nil
-      @document_area = nil
-      @document_track = nil
+      # 設定のページを描かない画面では、前に描いた欄の様子を残さない。
+      settings_page.forget
       hits = [] of Hit
       # 内容のページは、開いた通知を渡されたときだけ出す。
       if page.detail? && detail
@@ -86,7 +82,7 @@ module Dashboard
       end
       # 設定の項目が無いのに設定のページを頼まれたら、状態のページを出す。戻るボタンしか無い画面になる。
       if page.settings? && !snapshot.settings.empty?
-        settings_page(canvas, snapshot, hits, tab, scroll, notice, inner)
+        draw_settings(canvas, snapshot, hits, tab, scroll, notice, inner)
       else
         header(canvas, snapshot, hits)
         cards(canvas, snapshot)

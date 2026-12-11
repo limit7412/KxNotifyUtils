@@ -152,7 +152,7 @@ module Frame
       when KEY_SAVE    then save
       when KEY_DISCARD then discard
       when KEY_TEST    then send_test
-      else                  press_row(key, direction)
+      else                  super
       end
     end
 

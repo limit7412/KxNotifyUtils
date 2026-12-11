@@ -160,7 +160,7 @@ libdbus を使わないのは、Frame 版の実行ファイルの動的な依存
 
 ダッシュボードのタブは、Frame 版と PC 版が同じ画面（`view.cr`）と同じ進め方（`usecase.cr`）を使う。
 設定のページも、行の部品と、既定の通知設定とアプリ別ルールのタブを共有する（`settings_form.cr`）。版ごとのクラス（`pc_settings.cr`、`frame/dashboard_settings.cr`）は、自分の設定をこの部品の持つ値へ流し込み、保存のときに値から設定を組み立てる。
-画面の下の層（描画先の `Canvas`、SteamVR へ出す手段の `OverlayRepository`、レーザーの入力）は、shard の [ovr_overlaykit_cr](https://github.com/limit7412/ovr_overlaykit_cr) が持つ。KxFrameControllerManager と同じものを使う。SteamVR へのつなぎ直しと、SteamVR が終了するときの片付けも、ライブラリの `DashboardTab` が受け持つ。
+画面の下の層（描画先の `Canvas`、SteamVR へ出す手段の `OverlayRepository`、レーザーの入力）は、shard の [ovr_overlaykit_cr](https://github.com/limit7412/ovr_overlaykit_cr) が持つ。KxFrameControllerManager と同じものを使う。SteamVR へのつなぎ直しと、SteamVR が終了するときの片付けも、ライブラリの `DashboardTab` が受け持つ。設定のページの並べ方（タブ、枚送り、下の帯）は `SettingsPage`、設定の値の入れ物と行を作る小道具は `SettingsForm`、中で送れる欄を送る処理は `Scroller` が受け持つ。このアプリは、画面の寸法（`View::SETTINGS_STYLE`）と、何を並べるかを渡す。
 版ごとに違うものは 3 つある。
 
 | | Frame 版 | PC 版 |
