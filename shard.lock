@@ -2,7 +2,7 @@ version: 2.0
 shards:
   ovr_overlaykit_cr:
     git: https://github.com/limit7412/ovr_overlaykit_cr.git
-    version: 0.1.9
+    version: 0.1.12
 
   uing:
     git: https://github.com/kojix2/uing.git
