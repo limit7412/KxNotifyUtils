@@ -81,7 +81,7 @@ jobs:
 
       - name: リリースへ添付する
         if: github.event_name == 'release'
-        uses: softprops/action-gh-release@v3.0.6
+        uses: softprops/action-gh-release@v3.1.0
         with:
           # exe 単体の添付は外さない。更新の確認と自動更新が名前で探している。
           files: |
@@ -146,7 +146,7 @@ jobs:
 
       - name: リリースへ添付する
         if: github.event_name == 'release'
-        uses: softprops/action-gh-release@v3.0.6
+        uses: softprops/action-gh-release@v3.1.0
         with:
           # 実行ファイル単体の添付は外さない。Frame 版の更新が名前で探している。
           files: |
