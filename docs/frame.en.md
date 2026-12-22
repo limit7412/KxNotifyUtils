@@ -136,10 +136,10 @@ To quit the service, press "Quit KxNotifyUtils" under "General" in the settings 
 A service that was quit comes back in any of the following ways.
 
 - Reboot the Frame (when autostart is on)
-- Choose KxNotifyUtils from "Launch a program" in the VR menu
+- Choose KxNotifyUtils from "Launch program" in the VR menu
 - Run `kx-notify-utils start`
 
-To appear in the "Launch a program" list, `install` places `~/.local/share/applications/kx-notify-utils.desktop`.
+To appear in the "Launch program" list, `install` places `~/.local/share/applications/kx-notify-utils.desktop`.
 Choosing it runs `kx-notify-utils start`. Nothing happens if the service is already running and the tab is shown. `uninstall` deletes this file too.
 
 ### Closing the tab
@@ -148,7 +148,7 @@ Pointing at the KxNotifyUtils icon in the row at the bottom of the dashboard sho
 Pressing it removes the tab, which does not appear again until SteamVR next starts. This is the same behavior as "Close" in KxFrameControllerManager.
 
 "Close" does not quit the service. Only the tab goes away, and notifications keep being relayed. To stop notifications too, use "Quit KxNotifyUtils" in the settings screen.
-A removed tab comes back when SteamVR is restarted. To bring it back right away, choose KxNotifyUtils from "Launch a program" or run `kx-notify-utils start`.
+A removed tab comes back when SteamVR is restarted. To bring it back right away, choose KxNotifyUtils from "Launch program" or run `kx-notify-utils start`.
 
 The record kept while closed is at `~/.local/state/KxNotifyUtils/standby.json`.
 
@@ -205,7 +205,7 @@ If you do not want it to stand in, set `desktop.serve` to `false`. In that case 
 
 The desktop that XSOverlay shows inside VR (a nested Plasma) has its own session bus. Notifications of apps running in it (a browser, for example) do not flow to the user's session bus.
 The Frame build reads this bus too, by monitoring. In the nested desktop Plasma shows the notifications, so the Frame build never acts as the service on this bus.
-The location of the bus changes on every start (`/tmp/dbus-XXXXXXXXXX`). So every 15 seconds, among the processes of the same user, it looks for those named `plasmashell` whose `XDG_RUNTIME_DIR` ends with `nested_plasma`, and reads the location from the environment variable `DBUS_SESSION_BUS_ADDRESS`. After the desktop is opened, it takes up to 15 seconds before notifications can be read.
+The location of the bus changes on every start (`/tmp/dbus-XXXXXXXXXX`). So every 15 seconds, among the processes of the same user, it looks for those named `plasmashell` and those whose `XDG_RUNTIME_DIR` ends with `nested_plasma`, and reads the location from the environment variable `DBUS_SESSION_BUS_ADDRESS`. After the desktop is opened, it takes up to 15 seconds before notifications can be read.
 To keep it from reading this bus, set `desktop.nested` to `false`.
 
 Whether a notification arrived can be checked in the log with `log_level` set to `debug`. For each one, the app identifier and the bus it flowed on (`session` for the user's session bus, the socket path for the nested desktop) are recorded. The title and body are not recorded.
