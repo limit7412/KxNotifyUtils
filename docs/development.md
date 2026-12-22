@@ -1,5 +1,7 @@
 # 開発ガイド
 
+日本語 | [English](development.en.md)
+
 ## ビルド（Windows）
 
 必要なものは次のとおりである。

@@ -14,8 +14,6 @@ Settings, logs and the generated vrmanifest are written to `%APPDATA%\KxNotifyUt
 There is also a Frame build (`kx-notify-utils`) that runs inside a Steam Frame.
 See [Using it on a Steam Frame](#using-it-on-a-steam-frame) for how to install it.
 
-The detailed documents under `docs/` are written in Japanese.
-
 ## Features
 
 - Reads Windows notifications and relays them to XSOverlay
@@ -45,8 +43,8 @@ The detailed documents under `docs/` are written in Japanese.
 On first launch the app registers itself for SteamVR auto-launch.
 You can turn this on and off from the tray menu and from the SteamVR tab of the settings window.
 
-For the detailed steps, see the [setup guide](docs/setup.md).
-All settings are listed in the [configuration reference](docs/configuration.md).
+For the detailed steps, see the [setup guide](docs/setup.en.md).
+All settings are listed in the [configuration reference](docs/configuration.en.md).
 
 ## Using it on a Steam Frame
 
@@ -97,7 +95,7 @@ To choose a version or a token, pass options after `bash` with `-s --`.
 ```
 
 You can check the result with `~/.local/bin/kx-notify-utils status`.
-The list of commands, the dashboard, updating and uninstalling are described in [Frame build](docs/frame.md).
+The list of commands, the dashboard, updating and uninstalling are described in [Frame build](docs/frame.en.md).
 
 ## Known limitations
 
@@ -132,7 +130,7 @@ pwsh scripts/build.ps1
 ```
 
 You need the C++ build tools of Visual Studio 2022 or later (`cmake` and `rc.exe`) and the Windows build of Crystal (MSVC toolchain).
-The details, and how much can be verified on Linux, are in the [development guide](docs/development.md).
+The details, and how much can be verified on Linux, are in the [development guide](docs/development.en.md).
 
 ## Status server
 

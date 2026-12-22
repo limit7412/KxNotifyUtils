@@ -1,5 +1,7 @@
 # セットアップガイド
 
+日本語 | [English](setup.en.md)
+
 KxNotifyUtils を導入して、VR 中に Windows の通知を HMD 内で受け取れるようにするまでの手順をまとめる。
 
 ## 1. 実行ファイルを置く
