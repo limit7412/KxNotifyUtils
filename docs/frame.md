@@ -1,5 +1,7 @@
 # Frame 版
 
+日本語 | [English](frame.en.md)
+
 Frame 版は、Steam Frame（aarch64 の SteamOS）の中で常駐する KxNotifyUtils である。
 Windows 版とは別の実行ファイルで、名前は `kx-notify-utils` である。
 
