@@ -9,6 +9,8 @@ workflows:
         - 'actions/upload-artifact@v7.0.2'
         - 'crystal-lang/install-crystal@v1.10.0'
         - 'ilammy/msvc-dev-cmd@v1.13.0'
+    '.github/workflows/cleanup-prerelease.yml':
+        - 'actions/checkout@v7.0.1'
     '.github/workflows/prerelease.yml':
         - 'actions/checkout@v7.0.1'
         - 'crystal-lang/install-crystal@v1.10.0'
