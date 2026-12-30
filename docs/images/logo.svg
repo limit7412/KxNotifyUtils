@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="KxNotifyUtils">
+  <!-- ベル。形と色は src/dashboard/icon.cr、tools/generate_icon.py と揃える。 -->
+  <rect x="15.36" y="15.36" width="225.28" height="225.28" rx="51.2" fill="#1f232b"/>
+  <g fill="#5aa9ff" stroke="#5aa9ff" stroke-width="20.48">
+    <path d="M66.56 171.52L79.36 120.32A48.64 48.64 0 0 1 176.64 120.32L189.44 171.52Z"/>
+    <path d="M48.64 171.52H207.36M128 48.64V71.68"/>
+  </g>
+  <circle cx="128" cy="190.72" r="14.08" fill="#5aa9ff"/>
+</svg>
